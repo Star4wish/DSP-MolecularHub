@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEngine;
+
+namespace DSPMolecularHub
+{
+	internal static class HubConst
+	{
+		public const string GUID = "org.xcm.dsp.molecularhub";
+
+		public const string NAME = "Molecular Assembly Hub";
+
+		public const string VERSION = "0.2.0";
+
+		// BepInPlugin 的版本号必须是合法 System.Version 格式（不能带 -p0 之类的后缀），否则 BepInEx 会跳过整个插件类型。
+		public const string PluginVersion = "0.2.0";
+
+		public const string BuildStamp = "v0.2.0-storage";
+
+		public static int RuntimeItemId = 6007;
+
+		public static int RuntimeRecipeId = 163;
+
+		public const string KEYWORD = "molecularhub";
+
+		public const int ItemId = 6007;
+
+		public const int ModelId = 666;
+
+		public const int RecipeId = 163;
+
+		public const int TechId = 1993;
+
+		public const int BuildIndex = 810;
+
+		public const string ComponentKey = "MolecularAssemblyHub";
+
+		public const int VanillaMk4ModelId = 456;
+
+		public const int VanillaMk4ItemId = 2318;
+
+		public const string VanillaMk4Prefab = "Entities/Prefabs/assembler-mk-4";
+
+		public const string VanillaMk4Icon = "Icons/ItemRecipe/assembler-4";
+
+		public const int BlueAssemblerId = 2305;
+
+		public const int QuantumChipId = 1305;
+
+		public const int WhiteClawId = 2014;
+
+		public const int UniverseMatrixId = 6006;
+
+		public const int UniverseMatrixTechId = 1508;
+
+		// 科技 1993 的解锁材料点数。游戏按 HashNeeded × 本值 ÷ 3600 计算「需要多少个宇宙矩阵」：
+		// 18000 × 2000 ÷ 3600 = 10000（显示 10.0K）。0.1.9 及以前为 18000000 × 2000 ÷ 3600 = 10000000（10.0M）。
+		public const int MatrixItemPoints = 2000;
+
+		public const long HashNeeded = 18000L;
+
+		public const int TechPreTechId = 1705;
+
+		public static readonly Vector2 TechPosition = new Vector2(72f, -4f);
+
+		public const int SlotCount = 8;
+
+		public const float SlotSpeed = 1f;
+
+		public const int SlotSpeedInt = 10000;
+
+		public const long WorkEnergyPerTick = 360000L;
+
+		public const long IdleEnergyPerTick = 7200L;
+
+		public const int MaxItemId = 12000;
+
+		public const int BusCapPerItem = 2000;
+
+		public const int MaxNeedsPerSlot = 6;
+
+		// ===== P0 打样（储藏化改造）=====
+		// 打开后：枢纽改登记为 60 格仓库（isStorage），不再挂实体级 assemblerId，
+		// 8 个槽位制造台以 entityId=0 独立存在，取放料由 HubComponent.StorageTick 直连仓库。
+		// 用 static readonly 而不是 const：const 会在编译期折叠，导致另一条分支被判为「无法访问的代码」（CS0162）。
+		// 同时它也是运行时开关，方便改热调配置做 A/B 对比。
+		public static bool StorageMode = true;
+
+		public const int StorageCol = 10;
+
+		public const int StorageRow = 6;
+
+		public const int GridCount = 60;
+
+		public const int ReservedGrids = 2;
+
+		// P5 堆叠：lapJoint 层高（对齐原版储物箱，实机探测值见日志 [stack-probe]）
+		public const float StackLapJointY = 5f;
+
+		public const int AllocVersion = 1;
+
+		public const int MaxAdvertisedNeeds = 6;
+
+		public const int UiRowCells = 8;
+
+		public const string CopyPayloadMagic = "MHUB1:";
+
+		public const int CopyPayloadFieldCount = 8;
+
+		public const int CopyPayloadMaxRecipeId = 1000000;
+
+		public const string CopyPasteTuneKey = "copypaste";
+
+		public const string CopyTipKey = "molecularHubCopyMessage";
+
+		public const string PasteTipKey = "molecularHubPasteMessage";
+
+		public static readonly Color TintTeal = new Color(0.043f, 0.549f, 0.478f, 1f);
+
+		public static readonly Color TintGold = new Color(0.925f, 0.741f, 0.204f, 1f);
+
+		public const string TintHexTeal = "#0B8C7A";
+
+		public const string TintHexGold = "#ECBD34";
+
+		public static readonly HashSet<ERecipeType> AllowedRecipeTypes = new HashSet<ERecipeType>
+		{
+			ERecipeType.Assemble,
+			ERecipeType.Chemical,
+			ERecipeType.Refine,
+			ERecipeType.Smelt
+		};
+
+		public static ERecipeType HubRecipeType = ERecipeType.Assemble;
+
+		public static bool IsRecipeTypeAllowed(ERecipeType type)
+		{
+			if (type == ERecipeType.None || type - 7 <= ERecipeType.Smelt || type == ERecipeType.Research)
+			{
+				return false;
+			}
+			return true;
+		}
+	}
+}

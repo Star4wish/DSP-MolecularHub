@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>DSP-MolecularHub</AssemblyName>
+    <RootNamespace>DSPMolecularHub</RootNamespace>
+
+    <Version>0.2.0</Version>
+    <AssemblyVersion>0.2.0.0</AssemblyVersion>
+    <FileVersion>0.2.0.0</FileVersion>
+    <InformationalVersion>0.2.0</InformationalVersion>
+
+    <Company>DSP-MolecularHub</Company>
+    <Product>DSP-MolecularHub</Product>
+    <AssemblyTitle>DSP-MolecularHub</AssemblyTitle>
+    <Description>分子装配枢纽 — 仓库化：60 格原生仓库 + 8 个脱离实体的配方槽 + 格子分配器 + 分拣器 needs 广告</Description>
+
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <Deterministic>true</Deterministic>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+
+  <!-- 游戏安装目录：UnityEngine 各模块运行时程序集从这里引用（与 NuGet 包中的 Assembly-CSharp 配套） -->
+  <PropertyGroup>
+    <DSPGameDir Condition="'$(DSPGameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
+    <DSPManagedDir>$(DSPGameDir)\DSPGAME_Data\Managed</DSPManagedDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
+    <PackageReference Include="BepInEx.PluginInfoProps" Version="1.1.0" PrivateAssets="all" />
+    <PackageReference Include="DysonSphereProgram.GameLibs" Version="0.10.35.29088-r.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="DysonSphereProgram.Modding.CommonAPI" Version="1.6.5" ExcludeAssets="runtime" />
+    <PackageReference Include="HarmonyX" Version="2.7.0" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- UnityEngine 模块直接从游戏 Managed 目录引用；Assembly-CSharp / UnityEngine.UI 由 GameLibs 包提供，避免重复引用 -->
+  <ItemGroup Condition="Exists('$(DSPManagedDir)')">
+    <Reference Include="$(DSPManagedDir)\UnityEngine*.dll" Exclude="$(DSPManagedDir)\UnityEngine.UI.dll" Private="false" />
+  </ItemGroup>
+
+</Project>

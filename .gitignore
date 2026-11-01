@@ -1,0 +1,16 @@
+# 构建产物
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# 本地/调试输出（不会进仓库）
+hot-tune.txt
+hub-debug.json
+*.log
+
+# 打包与反编译中间物
+_dist/
+_analysis/
+tools/shots/
