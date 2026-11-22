@@ -97,7 +97,7 @@ internal static class Patches
 		System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 		if (driveTicks <= 3 || (HotTune.Debug && driveTicks % 600 == 1))
 		{
-			Plugin.Log.LogInfo($"[DRIVE] 主驱动（UIGame.Update）# {driveTicks}，登记枢纽 {((all == null) ? 0 : all.Count)} 台");
+			Plugin.Log.LogDebug($"[DRIVE] 主驱动（UIGame.Update）# {driveTicks}，登记枢纽 {((all == null) ? 0 : all.Count)} 台");
 		}
 		try
 		{
@@ -126,6 +126,9 @@ internal static class Patches
 					if (hubComponent.Factory == factory)
 					{
 						hubComponent.ApplyHubEnergyDeclaration();
+						// 0.2.1：把 DSPQualitySystem 的建筑品质折算成槽位速度（QS 自身按 entityId 查品质，
+						// 我们的槽位是 entityId=0 的游离组件，QS 必然跳过，所以在这里自己应用）。
+						hubComponent.ApplyQualitySpeedBonus();
 						hubComponent.TransferToSlots();
 					}
 				}
@@ -275,7 +278,7 @@ internal static class Patches
 				if (!fastTransferHooked)
 				{
 					fastTransferHooked = true;
-					Plugin.Log.LogInfo("已挂上枢纽手动投料/取料事件。");
+					Plugin.Log.LogDebug("已挂上枢纽手动投料/取料事件。");
 				}
 			}
 			else
@@ -430,7 +433,7 @@ internal static class Patches
 				}
 			}
 			HubWindow.OpenFor(num);
-			Plugin.Log.LogInfo($"[takeover] 已接管枢纽窗口：entity={num}");
+			Plugin.Log.LogDebug($"[takeover] 已接管枢纽窗口：entity={num}");
 		}
 		catch (Exception ex2)
 		{
@@ -510,7 +513,7 @@ internal static class Patches
 			}
 			if (num + num2 + num3 + num4 > 0)
 			{
-				Plugin.Log.LogInfo($"已修补建造菜单数组空元素：childBgs {num}、childIcons {num2}、childNumTexts {num3}、transitions {num4}");
+				Plugin.Log.LogDebug($"已修补建造菜单数组空元素：childBgs {num}、childIcons {num2}、childNumTexts {num3}、transitions {num4}");
 			}
 		}
 		catch (Exception ex)
@@ -693,7 +696,7 @@ internal static class Patches
 			}
 			if (num > 0)
 			{
-				Plugin.Log.LogInfo($"场景中有 {num} 台分子装配枢纽。");
+				Plugin.Log.LogDebug($"场景中有 {num} 台分子装配枢纽。");
 			}
 			HubCopyPaste.ClearPending(factory);
 			HubRegistry.ApplySaved(factory);
@@ -802,7 +805,7 @@ internal static class Patches
 					if (HubLog.DebugOn && signForceSamples < 20)
 					{
 						signForceSamples++;
-						Plugin.Log.LogInfo($"[sign] 实体={entityId} 渲染前 signType={signType} frame={Time.frameCount} → 压制为 0");
+						Plugin.Log.LogDebug($"[sign] 实体={entityId} 渲染前 signType={signType} frame={Time.frameCount} → 压制为 0");
 					}
 					factory.entitySignPool[entityId].signType = 0u;
 				}

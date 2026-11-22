@@ -42,7 +42,7 @@ namespace DSPMolecularHub
 			enabled = HotTune.CopyPaste;
 			if (!enabled)
 			{
-				Plugin.Log.LogInfo("[copypaste] hot-tune copypaste=0：本次会话不安装复制/粘贴补丁。");
+				Plugin.Log.LogDebug("[copypaste] hot-tune copypaste=0：本次会话不安装复制/粘贴补丁。");
 				return;
 			}
 			Harmony harmony;
@@ -363,7 +363,7 @@ namespace DSPMolecularHub
 					int num = hubComponent.ApplyRecipesExact(recipes);
 					__result = true;
 					lastPasteHitHub = true;
-					Plugin.Log.LogInfo("[copypaste] 粘贴到已建成枢纽 " + objectId + "，写入 " + num + " 个槽位");
+					Plugin.Log.LogDebug("[copypaste] 粘贴到已建成枢纽 " + objectId + "，写入 " + num + " 个槽位");
 					return false;
 				}
 				int num2 = -objectId;
@@ -427,7 +427,7 @@ namespace DSPMolecularHub
 						return;
 					}
 					int num = hubComponent.ApplyRecipesExact(recipes);
-					Plugin.Log.LogInfo("[copypaste] 落地消费：实体 " + entityId + " 写入 " + num + " 个槽位");
+					Plugin.Log.LogDebug("[copypaste] 落地消费：实体 " + entityId + " 写入 " + num + " 个槽位");
 				}
 			}
 			catch (Exception ex)

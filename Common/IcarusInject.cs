@@ -70,7 +70,7 @@ namespace DSPMolecularHub
 			}
 			else
 			{
-				Plugin.Log.LogInfo(message);
+				Plugin.Log.LogDebug(message);
 			}
 		}
 
@@ -107,7 +107,7 @@ namespace DSPMolecularHub
 			jsonParseMethod = parse;
 			jsonSetMethod = set;
 			installed = true;
-			Plugin.Log.LogInfo("[icarus] BuildData postfix 已安装（IcarusII " + assembly.GetName().Version + " → " + valueType.FullName + "）");
+			Plugin.Log.LogDebug("[icarus] BuildData postfix 已安装（IcarusII " + assembly.GetName().Version + " → " + valueType.FullName + "）");
 			return true;
 		}
 
@@ -264,7 +264,7 @@ namespace DSPMolecularHub
 				injectCount++;
 				if (injectCount <= 20)
 				{
-					Plugin.Log.LogInfo("[icarus] BuildData 注入：entity=" + entityId + " storageId=" + GetStorageId(factory, entityId) + " 第 " + injectCount + " 次");
+					Plugin.Log.LogDebug("[icarus] BuildData 注入：entity=" + entityId + " storageId=" + GetStorageId(factory, entityId) + " 第 " + injectCount + " 次");
 				}
 			}
 			catch (Exception ex)

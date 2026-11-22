@@ -95,7 +95,7 @@ namespace DSPMolecularHub
 				}
 				MethodInfo method2 = typeof(HubText).GetMethod(postfix, BindingFlags.Static | BindingFlags.NonPublic);
 				harmony.Patch(methodInfo, null, new HarmonyMethod(method2));
-				Plugin.Log.LogInfo("[text] 已补丁：" + type.Name + "." + method);
+				Plugin.Log.LogDebug("[text] 已补丁：" + type.Name + "." + method);
 			}
 			catch (Exception ex)
 			{

@@ -11,12 +11,12 @@ namespace DSPMolecularHub
 
 		public const string NAME = "Molecular Assembly Hub";
 
-		public const string VERSION = "0.2.0";
+		public const string VERSION = "0.2.2";
 
 		// BepInPlugin 的版本号必须是合法 System.Version 格式（不能带 -p0 之类的后缀），否则 BepInEx 会跳过整个插件类型。
-		public const string PluginVersion = "0.2.0";
+		public const string PluginVersion = "0.2.2";
 
-		public const string BuildStamp = "v0.2.0-storage";
+		public const string BuildStamp = "v0.2.2-feedpersist";
 
 		public static int RuntimeItemId = 6007;
 

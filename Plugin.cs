@@ -59,7 +59,7 @@ namespace DSPMolecularHub
 			catch
 			{
 			}
-			Log.LogMessage(string.Format("构建指纹 build={0} | 文件时间={1} | 路径={2} | ID 规划：物品 {3} / 模型 {4} / 配方 {5} / 科技 {6} | 注册结果见后续（debug=1 查看）", HubConst.BuildStamp, text, location, 6007, 666, 163, 1993));
+			Log.LogMessage(string.Format("构建指纹 build={0} | 文件时间={1} | 路径={2} | ID：物品 {3} / 模型 {4} / 配方 {5} / 科技 {6}", HubConst.BuildStamp, text, location, 6007, 666, 163, 1993));
 			using (ProtoRegistry.StartModLoad("org.xcm.dsp.molecularhub"))
 			{
 				RegisterResources();
@@ -75,7 +75,7 @@ namespace DSPMolecularHub
 				{
 					patchedCount++;
 				}
-				Log.LogInfo($"[DRIVE] Harmony 补丁已应用 {patchedCount} 个方法。");
+				Log.LogDebug($"[DRIVE] Harmony 补丁已应用 {patchedCount} 个方法。");
 			}
 			catch (Exception ex)
 			{
@@ -88,7 +88,7 @@ namespace DSPMolecularHub
 			CompatProbe.Install();
 			ProtoRegistry.onLoadingFinished += OnLoadingFinished;
 			IcarusInject.Install();
-			Log.LogInfo(string.Format("{0} {1} loaded.", "Molecular Assembly Hub", HubConst.VERSION));
+			Log.LogDebug(string.Format("{0} {1} loaded.", "Molecular Assembly Hub", HubConst.VERSION));
 		}
 
 		private void Update()
@@ -125,7 +125,7 @@ namespace DSPMolecularHub
 		private void RegisterResources()
 		{
 			string directoryName = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-			Log.LogInfo("插件目录：" + directoryName);
+			Log.LogDebug("插件目录：" + directoryName);
 		}
 
 		private void RegisterLocalization()
@@ -149,8 +149,8 @@ namespace DSPMolecularHub
 			TechProto techProto = ProtoRegistry.RegisterTech(1993, "molecularHubName", "molecularHubTechDesc", "molecularHubTechConclusion", "Icons/ItemRecipe/assembler-4", new int[1] { HubConst.TechPreTechId }, new int[1] { HubConst.UniverseMatrixId }, new int[1] { HubConst.MatrixItemPoints }, HubConst.HashNeeded, new int[1] { recipeProto.ID }, HubConst.TechPosition);
 			techProto.PreTechs = new int[1] { HubConst.TechPreTechId };
 			techProto.PreTechsImplicit = new int[0];
-			Log.LogInfo($"已注册：请求 ID 物品 {6007} / 配方 {163}；运行期真实 ID 物品 {itemProto.ID} / 配方 {recipeProto.ID}；模型 {666}；科技 {1993}");
-			Log.LogInfo($"ID 自检：物品 {itemProto.ID} / 模型 {666}（原版模型数 {LDB.models.dataArray.Length}，安全上界 {LDB.models.dataArray.Length + 64}）/ 配方 {recipeProto.ID} / 科技 {1993}");
+			Log.LogDebug($"已注册：请求 ID 物品 {6007} / 配方 {163}；运行期真实 ID 物品 {itemProto.ID} / 配方 {recipeProto.ID}；模型 {666}；科技 {1993}");
+			Log.LogDebug($"ID 自检：物品 {itemProto.ID} / 模型 {666}（原版模型数 {LDB.models.dataArray.Length}，安全上界 {LDB.models.dataArray.Length + 64}）/ 配方 {recipeProto.ID} / 科技 {1993}");
 		}
 
 		private ModelProto RegisterHubModel()
@@ -244,7 +244,7 @@ namespace DSPMolecularHub
 			if (hubItem != null)
 			{
 				hubItem.DescFields = new int[4] { 23, 22, 11, 12 };
-				Log.LogInfo("已设置枢纽属性表：耐久度 / 制造速度 / 工作功率 / 待机功率（DescFields=[23,22,11,12]）。");
+				Log.LogDebug("已设置枢纽属性表：耐久度 / 制造速度 / 工作功率 / 待机功率（DescFields=[23,22,11,12]）。");
 			}
 		}
 
@@ -277,7 +277,7 @@ namespace DSPMolecularHub
 				modelProto2.prefabDesc.assemblerRecipeType = eRecipeType;
 				num++;
 			}
-			Log.LogInfo(string.Format("配方等级对齐黑台：Mk.IV(物品{0}/模型{1}) 运行期 assemblerRecipeType={2}({3})，已写入枢纽 PrefabDesc {4} 处；生产速度仍为 slotSpeed={5}（1×，drive={6}，未改动）", 2318, 456, (int)eRecipeType, eRecipeType, num, 10000, HotTune.VanillaDrive ? "vanilla" : "mod"));
+			Log.LogDebug(string.Format("配方等级对齐黑台：Mk.IV(物品{0}/模型{1}) 运行期 assemblerRecipeType={2}({3})，已写入枢纽 PrefabDesc {4} 处；生产速度仍为 slotSpeed={5}（1×，drive={6}，未改动）", 2318, 456, (int)eRecipeType, eRecipeType, num, 10000, HotTune.VanillaDrive ? "vanilla" : "mod"));
 			try
 			{
 				int[] array = new int[6] { 2318, 2305, 2315, 2317, 2319, 6215 };
@@ -299,7 +299,7 @@ namespace DSPMolecularHub
 					}
 					text = text2 + $"{arg}={arg2} ";
 				}
-				Log.LogInfo("各制造台运行期 assemblerRecipeType：" + text.Trim());
+				Log.LogDebug("各制造台运行期 assemblerRecipeType：" + text.Trim());
 			}
 			catch
 			{
@@ -348,7 +348,7 @@ namespace DSPMolecularHub
 					}
 				}
 			}
-			Log.LogInfo($"枢纽模型已染成青金色（材质 {num} 份，含颜色字段 {_lastTintedFields}）");
+			Log.LogDebug($"枢纽模型已染成青金色（材质 {num} 份，含颜色字段 {_lastTintedFields}）");
 		}
 
 		private Material TintClone(Material src, int index, int count)
@@ -406,7 +406,7 @@ namespace DSPMolecularHub
 				Log.LogError("枢纽 PrefabDesc 全都为空，耗电/速度无法覆写！");
 				return;
 			}
-			Log.LogInfo($"枢纽：物品 {item.ID}，模型中 {666}，耗电 {360000L} J/tick（{21.6:0.0} MW），待机 {7200L} J/tick（{432.0:0.0} kW），每槽速度 {10000}");
+			Log.LogDebug($"枢纽：物品 {item.ID}，模型中 {666}，耗电 {360000L} J/tick（{21.6:0.0} MW），待机 {7200L} J/tick（{432.0:0.0} kW），每槽速度 {10000}");
 		}
 
 		private static bool stackProbed;
@@ -433,7 +433,7 @@ namespace DSPMolecularHub
 							continue;
 						}
 						PrefabDesc prefabDesc = modelProto.prefabDesc;
-						Log.LogInfo($"[stack-probe] 原版 model={i} lapJoint=({prefabDesc.lapJoint.x:0.###},{prefabDesc.lapJoint.y:0.###},{prefabDesc.lapJoint.z:0.###}) height={prefabDesc.buildCollider.ext.y * 2f:0.###} ext=({prefabDesc.buildCollider.ext.x:0.###},{prefabDesc.buildCollider.ext.y:0.###},{prefabDesc.buildCollider.ext.z:0.###}) allowPorts={prefabDesc.multiLevelAllowPortsOrSlots} allowRotate={prefabDesc.multiLevelAllowRotate} isStorage={prefabDesc.isStorage}({prefabDesc.storageCol}x{prefabDesc.storageRow}) isAssembler={prefabDesc.isAssembler}");
+						Log.LogDebug($"[stack-probe] 原版 model={i} lapJoint=({prefabDesc.lapJoint.x:0.###},{prefabDesc.lapJoint.y:0.###},{prefabDesc.lapJoint.z:0.###}) height={prefabDesc.buildCollider.ext.y * 2f:0.###} ext=({prefabDesc.buildCollider.ext.x:0.###},{prefabDesc.buildCollider.ext.y:0.###},{prefabDesc.buildCollider.ext.z:0.###}) allowPorts={prefabDesc.multiLevelAllowPortsOrSlots} allowRotate={prefabDesc.multiLevelAllowRotate} isStorage={prefabDesc.isStorage}({prefabDesc.storageCol}x{prefabDesc.storageRow}) isAssembler={prefabDesc.isAssembler}");
 						num++;
 					}
 				}
@@ -441,7 +441,7 @@ namespace DSPMolecularHub
 				if (modelProto2 != null && modelProto2.prefabDesc != null)
 				{
 					PrefabDesc prefabDesc2 = modelProto2.prefabDesc;
-					Log.LogInfo($"[stack-probe] hub model=666 multiLevel={prefabDesc2.multiLevel} lapJoint=({prefabDesc2.lapJoint.x:0.###},{prefabDesc2.lapJoint.y:0.###},{prefabDesc2.lapJoint.z:0.###}) height={prefabDesc2.buildCollider.ext.y * 2f:0.###} ext=({prefabDesc2.buildCollider.ext.x:0.###},{prefabDesc2.buildCollider.ext.y:0.###},{prefabDesc2.buildCollider.ext.z:0.###}) allowPorts={prefabDesc2.multiLevelAllowPortsOrSlots} allowRotate={prefabDesc2.multiLevelAllowRotate}");
+					Log.LogDebug($"[stack-probe] hub model=666 multiLevel={prefabDesc2.multiLevel} lapJoint=({prefabDesc2.lapJoint.x:0.###},{prefabDesc2.lapJoint.y:0.###},{prefabDesc2.lapJoint.z:0.###}) height={prefabDesc2.buildCollider.ext.y * 2f:0.###} ext=({prefabDesc2.buildCollider.ext.x:0.###},{prefabDesc2.buildCollider.ext.y:0.###},{prefabDesc2.buildCollider.ext.z:0.###}) allowPorts={prefabDesc2.multiLevelAllowPortsOrSlots} allowRotate={prefabDesc2.multiLevelAllowRotate}");
 				}
 			}
 			catch (Exception ex)
@@ -483,7 +483,7 @@ namespace DSPMolecularHub
 					}
 					if (desc.isStorage && desc.storageCol == HubConst.StorageCol && desc.storageRow == HubConst.StorageRow)
 					{
-						Log.LogInfo($"[P0] 仓库字段已写入 {what}：isStorage={desc.isStorage} 格数={desc.storageCol}x{desc.storageRow}={desc.storageCol * desc.storageRow}，isAssembler={desc.isAssembler}，耗电 {desc.workEnergyPerTick}/{desc.idleEnergyPerTick}；堆叠 fields: multiLevel={desc.multiLevel} lapJoint=({desc.lapJoint.x:0.#},{desc.lapJoint.y:0.#},{desc.lapJoint.z:0.#}) allowPorts={desc.multiLevelAllowPortsOrSlots} allowRotate={desc.multiLevelAllowRotate} stack={HotTune.Stack}");
+						Log.LogDebug($"[P0] 仓库字段已写入 {what}：isStorage={desc.isStorage} 格数={desc.storageCol}x{desc.storageRow}={desc.storageCol * desc.storageRow}，isAssembler={desc.isAssembler}，耗电 {desc.workEnergyPerTick}/{desc.idleEnergyPerTick}；堆叠 fields: multiLevel={desc.multiLevel} lapJoint=({desc.lapJoint.x:0.#},{desc.lapJoint.y:0.#},{desc.lapJoint.z:0.#}) allowPorts={desc.multiLevelAllowPortsOrSlots} allowRotate={desc.multiLevelAllowRotate} stack={HotTune.Stack}");
 						ProbeStackPrefabs();
 						return 1;
 					}
@@ -493,7 +493,7 @@ namespace DSPMolecularHub
 				desc.isAssembler = true;
 				if (desc.workEnergyPerTick == 360000 && desc.idleEnergyPerTick == 7200)
 				{
-					Log.LogInfo($"耗电已写入 {what} 的 PrefabDesc：工作 {desc.workEnergyPerTick} J/tick（{(double)desc.workEnergyPerTick * 60.0 / 1000000.0:0.0} MW），待机 {desc.idleEnergyPerTick} J/tick（{(double)desc.idleEnergyPerTick * 60.0 / 1000.0:0.0} kW）");
+					Log.LogDebug($"耗电已写入 {what} 的 PrefabDesc：工作 {desc.workEnergyPerTick} J/tick（{(double)desc.workEnergyPerTick * 60.0 / 1000000.0:0.0} MW），待机 {desc.idleEnergyPerTick} J/tick（{(double)desc.idleEnergyPerTick * 60.0 / 1000.0:0.0} kW）");
 					return 1;
 				}
 				Log.LogError($"{what} 的耗电回读不一致：期望 {360000L}/{7200L}，实际 {desc.workEnergyPerTick}/{desc.idleEnergyPerTick}");

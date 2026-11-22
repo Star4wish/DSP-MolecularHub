@@ -113,7 +113,7 @@ namespace DSPMolecularHub
 			}
 		}
 
-		private float matFlashUntil;
+
 
 		private readonly float[] clearBtnLast = new float[8];
 
@@ -170,7 +170,7 @@ namespace DSPMolecularHub
 				UnityEngine.Object.DontDestroyOnLoad(gameObject);
 				Instance = gameObject.AddComponent<HubWindow>();
 				Instance.Build();
-				Plugin.Log.LogInfo("枢纽窗口已创建为场景根画布（不依赖游戏 UI 层级，可见性自己管）。");
+				Plugin.Log.LogDebug("枢纽窗口已创建为场景根画布（不依赖游戏 UI 层级，可见性自己管）。");
 			}
 		}
 
@@ -229,7 +229,7 @@ namespace DSPMolecularHub
 			try
 			{
 				OpenFor(num);
-				Plugin.Log.LogInfo($"[ui] 原版仓库窗开着 → 保持枢纽窗口开启：entity={num}");
+				Plugin.Log.LogDebug($"[ui] 原版仓库窗开着 → 保持枢纽窗口开启：entity={num}");
 			}
 			catch (Exception ex)
 			{
@@ -250,7 +250,7 @@ namespace DSPMolecularHub
 			try
 			{
 				OpenFor(num);
-				Plugin.Log.LogInfo($"[ui] 原版仓库窗关闭 → 重新打开枢纽窗口：entity={num}");
+				Plugin.Log.LogDebug($"[ui] 原版仓库窗关闭 → 重新打开枢纽窗口：entity={num}");
 			}
 			catch (Exception ex)
 			{
@@ -300,7 +300,7 @@ namespace DSPMolecularHub
 				uiGame.ShutAllFunctionWindow();
 				uiGame.OpenPlayerInventory();
 				uiGame.OpenStorageWindow();
-				Plugin.Log.LogInfo($"[ui] 打开原版仓库窗口：hub={entityId} storageId={storageId}");
+				Plugin.Log.LogDebug($"[ui] 打开原版仓库窗口：hub={entityId} storageId={storageId}");
 			}
 			catch (Exception ex)
 			{
@@ -351,7 +351,7 @@ namespace DSPMolecularHub
 			}
 			selectedSlot = -1;
 			UpdateUI();
-			Plugin.Log.LogInfo(string.Format("已打开分子装配枢纽窗口（实体 {0}，槽位 {1} 个）| 父链 lossyScale {2:0.####} | canvas rect {3}x{4} | screen {5}x{6} | activeInHierarchy {7}", newEntityId, 8, transform.lossyScale.x, (root != null) ? ((int)root.rect.width) : (-1), (root != null) ? ((int)root.rect.height) : (-1), Screen.width, Screen.height, (root != null) ? root.gameObject.activeInHierarchy.ToString() : "null"));
+			Plugin.Log.LogDebug(string.Format("已打开分子装配枢纽窗口（实体 {0}，槽位 {1} 个）| 父链 lossyScale {2:0.####} | canvas rect {3}x{4} | screen {5}x{6} | activeInHierarchy {7}", newEntityId, 8, transform.lossyScale.x, (root != null) ? ((int)root.rect.width) : (-1), (root != null) ? ((int)root.rect.height) : (-1), Screen.width, Screen.height, (root != null) ? root.gameObject.activeInHierarchy.ToString() : "null"));
 		}
 
 		public void Close()
@@ -370,7 +370,7 @@ namespace DSPMolecularHub
 				if (storageWindow != null && storageWindow.active)
 				{
 					UIRoot.instance.uiGame.ShutStorageWindow();
-					Plugin.Log.LogInfo("[ui] 枢纽窗口关闭 → 连带关闭原版仓库窗口");
+					Plugin.Log.LogDebug("[ui] 枢纽窗口关闭 → 连带关闭原版仓库窗口");
 				}
 			}
 			catch (Exception ex2)
@@ -479,7 +479,7 @@ namespace DSPMolecularHub
 						stringBuilder.AppendFormat("[{0}]={1} ", i, h.GetSlotPoolId(i));
 					}
 					stringBuilder.Append("接口位=").Append(h.InterfacePoolId);
-					Plugin.Log.LogInfo(stringBuilder.ToString());
+					Plugin.Log.LogDebug(stringBuilder.ToString());
 				}
 			}
 			catch (Exception ex)
@@ -781,13 +781,6 @@ namespace DSPMolecularHub
 				text7.rectTransform.sizeDelta = new Vector2(18f, 14f);
 				text7.color = new Color(0.6f, 0.9f, 0.75f);
 				matTags[num5] = text7;
-				Button button4 = gameObject16.AddComponent<Button>();
-				button4.targetGraphic = image13;
-				int capturedM = num5;
-				button4.onClick.AddListener(() =>
-				{
-					OnMaterialClick(capturedM);
-				});
 			}
 			inputHintText = MakeText("inputHint", component16, "", 12, TextAnchor.LowerLeft, new Vector2(10f, 3f), new Vector2(0f, 0f), new Vector2(0f, 0f));
 			inputHintText.rectTransform.pivot = new Vector2(0f, 0f);
@@ -837,13 +830,6 @@ namespace DSPMolecularHub
 				text11.rectTransform.sizeDelta = new Vector2(54f, 18f);
 				text11.color = Color.white;
 				prodCounts[num6] = text11;
-				Button button5 = gameObject19.AddComponent<Button>();
-				button5.targetGraphic = image15;
-				int capturedP = num6;
-				button5.onClick.AddListener(() =>
-				{
-					OnProductClick(capturedP);
-				});
 			}
 			stateText = MakeText("state", component, "", 16, TextAnchor.UpperLeft, new Vector2(12f, -524f), new Vector2(0f, 1f), new Vector2(0f, 1f));
 			stateText.rectTransform.pivot = new Vector2(0f, 1f);
@@ -938,7 +924,7 @@ namespace DSPMolecularHub
 			if (selectedSlot >= 0)
 			{
 				hub.SetSlotRecipe(selectedSlot, 0);
-				Plugin.Log.LogInfo("已清空槽位 " + selectedSlot + " 的配方。");
+				Plugin.Log.LogDebug("已清空槽位 " + selectedSlot + " 的配方。");
 				selectedSlot = -1;
 			}
 			else
@@ -947,7 +933,7 @@ namespace DSPMolecularHub
 				{
 					hub.SetSlotRecipe(i, 0);
 				}
-				Plugin.Log.LogInfo("已清空全部 8 个槽位的配方。");
+				Plugin.Log.LogDebug("已清空全部 8 个槽位的配方。");
 			}
 			UIRealtimeTip.Popup("配方已清空".Translate());
 			UpdateUI();
@@ -964,9 +950,9 @@ namespace DSPMolecularHub
 					return;
 				}
 				Vector2 pos = new Vector2(200f, 0f);
-				Plugin.Log.LogInfo($"打开配方选择器：槽位 {index}，anchoredPosition ({pos.x:0},{pos.y:0})，屏幕 {Screen.width}x{Screen.height}");
+				Plugin.Log.LogDebug($"打开配方选择器：槽位 {index}，anchoredPosition ({pos.x:0},{pos.y:0})，屏幕 {Screen.width}x{Screen.height}");
 				UIRecipePicker.Popup(pos, OnRecipePicked, ERecipeType.None);
-				Plugin.Log.LogInfo("配方选择器已调用 Popup，isOpened=" + UIRecipePicker.isOpened);
+				Plugin.Log.LogDebug("配方选择器已调用 Popup，isOpened=" + UIRecipePicker.isOpened);
 			}
 		}
 
@@ -974,10 +960,10 @@ namespace DSPMolecularHub
 		{
 			int num = selectedSlot;
 			selectedSlot = -1;
-			Plugin.Log.LogInfo(string.Format("配方回调：槽位={0}，配方={1}", num, (recipe != null) ? (recipe.ID + "(" + recipe.Type.ToString() + ")") : "null"));
+			Plugin.Log.LogDebug(string.Format("配方回调：槽位={0}，配方={1}", num, (recipe != null) ? (recipe.ID + "(" + recipe.Type.ToString() + ")") : "null"));
 			if (hub == null || num < 0)
 			{
-				Plugin.Log.LogInfo(string.Format("配方回调被忽略：hub={0} slot={1}", (hub == null) ? "null" : "ok", num));
+				Plugin.Log.LogDebug(string.Format("配方回调被忽略：hub={0} slot={1}", (hub == null) ? "null" : "ok", num));
 				return;
 			}
 			if (recipe == null)
@@ -997,130 +983,7 @@ namespace DSPMolecularHub
 				Plugin.Log.LogWarning($"[alloc] 配方 {recipe.ID} 被拒绝：{reason}");
 				return;
 			}
-			Plugin.Log.LogInfo($"设置后回读：槽位 {num} 的配方 = {hub.GetSlotRecipe(num)}");
-		}
-
-		private void OnMaterialClick(int slotIndex)
-		{
-			try
-			{
-				if (hub == null)
-				{
-					return;
-				}
-				int num = ((slotIndex >= 0 && slotIndex < matItems.Length) ? matItems[slotIndex] : 0);
-				if (num <= 0)
-				{
-					UIRealtimeTip.Popup("该原料格为空");
-					return;
-				}
-				int hubStock = hub.GetHubStock(num);
-				if (hubStock <= 0)
-				{
-					UIRealtimeTip.Popup("枢纽里没有该原料");
-					return;
-				}
-				int num2 = hub.TakeStock(num, hubStock);
-				int num3 = 0;
-				try
-				{
-					Player mainPlayer = GameMain.mainPlayer;
-					if (mainPlayer != null && mainPlayer.package != null)
-					{
-						int remainInc = 0;
-						num3 = mainPlayer.package.AddItemStacked(num, num2, 0, out remainInc);
-					}
-				}
-				catch (Exception ex)
-				{
-					Plugin.Log.LogWarning("收料写入背包失败：" + ex.Message);
-				}
-				int num4 = num2 - num3;
-				if (num4 > 0)
-				{
-					hub.GiveBack(num, num4);
-				}
-				matFlashUntil = Time.realtimeSinceStartup + 0.35f;
-				ItemProto itemProto = LDB.items.Select(num);
-				string text = ((itemProto != null) ? itemProto.name : num.ToString());
-				Plugin.Log.LogInfo($"收料：{text} ×{num2}（背包 +{num3}，退回总线 {num4}）");
-				if (num3 > 0)
-				{
-					UIItemup.Up(num, num3);
-				}
-				if (num4 > 0)
-				{
-					UIRealtimeTip.Popup($"背包已满：{text} ×{num4} 留在枢纽总线");
-				}
-			}
-			catch (Exception ex2)
-			{
-				Plugin.Log.LogWarning("收料异常：" + ex2.Message);
-			}
-		}
-
-		private void OnProductClick(int slotIndex)
-		{
-			try
-			{
-				if (hub == null)
-				{
-					return;
-				}
-				int num = ((slotIndex >= 0 && slotIndex < prodItems.Length) ? prodItems[slotIndex] : 0);
-				if (num <= 0)
-				{
-					UIRealtimeTip.Popup("该产物格为空");
-					return;
-				}
-				int num2 = prodCountVals[slotIndex];
-				if (num2 <= 0)
-				{
-					UIRealtimeTip.Popup("枢纽里没有该产物");
-					return;
-				}
-				int num3 = hub.TakeProductStock(num, num2);
-				if (num3 <= 0)
-				{
-					UIRealtimeTip.Popup("枢纽里没有该产物");
-					return;
-				}
-				int num4 = 0;
-				try
-				{
-					Player mainPlayer = GameMain.mainPlayer;
-					if (mainPlayer != null && mainPlayer.package != null)
-					{
-						int remainInc = 0;
-						num4 = mainPlayer.package.AddItemStacked(num, num3, 0, out remainInc);
-					}
-				}
-				catch (Exception ex)
-				{
-					Plugin.Log.LogWarning("收产物写入背包失败：" + ex.Message);
-				}
-				int num5 = num3 - num4;
-				if (num5 > 0)
-				{
-					hub.GiveBack(num, num5);
-				}
-				matFlashUntil = Time.realtimeSinceStartup + 0.35f;
-				ItemProto itemProto = LDB.items.Select(num);
-				string text = ((itemProto != null) ? itemProto.name : num.ToString());
-				Plugin.Log.LogInfo($"收产物：{text} ×{num3}（背包 +{num4}，退回总线 {num5}）");
-				if (num4 > 0)
-				{
-					UIItemup.Up(num, num4);
-				}
-				if (num5 > 0)
-				{
-					UIRealtimeTip.Popup($"背包已满：{text} ×{num5} 留在枢纽总线");
-				}
-			}
-			catch (Exception ex2)
-			{
-				Plugin.Log.LogWarning("收产物异常：" + ex2.Message);
-			}
+			Plugin.Log.LogDebug($"设置后回读：槽位 {num} 的配方 = {hub.GetSlotRecipe(num)}");
 		}
 
 		private void OnSlotClear(int slotIndex)
@@ -1148,7 +1011,7 @@ namespace DSPMolecularHub
 					{
 						ToggleDetail(-1);
 					}
-					Plugin.Log.LogInfo("UI X：已清空槽位 " + slotIndex + " 的配方（needs/requires 将立即重映射，槽内缓存已退还玩家）。");
+					Plugin.Log.LogDebug("UI X：已清空槽位 " + slotIndex + " 的配方（needs/requires 将立即重映射，槽内缓存已退还玩家）。");
 					UpdateUI();
 				}
 			}
@@ -1232,7 +1095,7 @@ namespace DSPMolecularHub
 				{
 					ToggleDetail(-1);
 				}
-				Plugin.Log.LogInfo($"[mirror] 右键槽位 {slotIndex} → 原版制造台窗口（assemblerPool id={slotPoolId}，临时 entityId={entityId}，recipe={mirrorSavedRecipeId}，active={assemblerWindow.active}）");
+				Plugin.Log.LogDebug($"[mirror] 右键槽位 {slotIndex} → 原版制造台窗口（assemblerPool id={slotPoolId}，临时 entityId={entityId}，recipe={mirrorSavedRecipeId}，active={assemblerWindow.active}）");
 			}
 			catch (Exception ex)
 			{
@@ -1250,7 +1113,7 @@ namespace DSPMolecularHub
 			{
 				UIRealtimeTip.Popup("该配方槽暂无法打开原版窗口：右键看详情，左键改配方");
 			}
-			Plugin.Log.LogInfo($"[mirror] 槽位 {slotIndex} 退回自绘详情面板");
+			Plugin.Log.LogDebug($"[mirror] 槽位 {slotIndex} 退回自绘详情面板");
 		}
 
 		/// <summary>枢纽窗关闭时，把只读镜像借用的原版制造台窗口一并关掉（先解绑再隐藏，避免窗口后续 Tick 读到 entityId=0）。</summary>
@@ -1267,7 +1130,7 @@ namespace DSPMolecularHub
 				}
 				assemblerWindow.assemblerId = 0;
 				assemblerWindow.gameObject.SetActive(value: false);
-				Plugin.Log.LogInfo("[mirror] 枢纽窗关闭 → 一并关掉只读镜像的原版制造台窗口");
+				Plugin.Log.LogDebug("[mirror] 枢纽窗关闭 → 一并关掉只读镜像的原版制造台窗口");
 			}
 			catch (Exception ex)
 			{
@@ -1309,18 +1172,32 @@ namespace DSPMolecularHub
 				if (num > 0 && num < factorySystem.assemblerPool.Length && factorySystem.assemblerPool[num].id == num)
 				{
 					factorySystem.assemblerPool[num].entityId = 0;
+					bool changed = factorySystem.assemblerPool[num].recipeId != num7;
+					if (changed)
+					{
+						// 0.2.2：只读镜像期间配方被改过时，先把旧配方的已备料/积压产物**连点数**退回仓库
+						// （仓库满则退玩家），再切配方。0.2.1 只是把 served/incServed 清空，物品和点数一起丢了。
+						if (hubComponent != null)
+						{
+							hubComponent.RefundSlotBufferByPool(num);
+						}
+						else if (factorySystem.assemblerPool[num].served != null)
+						{
+							Array.Clear(factorySystem.assemblerPool[num].served, 0, factorySystem.assemblerPool[num].served.Length);
+							if (factorySystem.assemblerPool[num].incServed != null)
+							{
+								Array.Clear(factorySystem.assemblerPool[num].incServed, 0, factorySystem.assemblerPool[num].incServed.Length);
+							}
+						}
+					}
 					factorySystem.assemblerPool[num].recipeId = num7;
 					factorySystem.assemblerPool[num].recipeType = eRecipeType;
-					if (factorySystem.assemblerPool[num].served != null)
-					{
-						Array.Clear(factorySystem.assemblerPool[num].served, 0, factorySystem.assemblerPool[num].served.Length);
-					}
 				}
 				if (num2 > 0 && planetFactory.entityPool != null && num2 < planetFactory.entityPool.Length && planetFactory.entityPool[num2].assemblerId == num)
 				{
 					planetFactory.entityPool[num2].assemblerId = 0;
 				}
-				Plugin.Log.LogInfo($"[mirror] 已还原槽位 {num3}（assemblerPool id={num}，entityId→0，recipe={num7}）");
+				Plugin.Log.LogDebug($"[mirror] 已还原槽位 {num3}（assemblerPool id={num}，entityId→0，recipe={num7}）");
 			}
 			catch (Exception ex)
 			{
@@ -1354,7 +1231,7 @@ namespace DSPMolecularHub
 				}
 				dbgSb.Append("选中=").Append(selectedSlot);
 				dbgSb.Append(" | drive=").Append(Patches.DriveTicks);
-				Plugin.Log.LogInfo(dbgSb.ToString());
+				Plugin.Log.LogDebug(dbgSb.ToString());
 			}
 		}
 
@@ -1468,7 +1345,7 @@ namespace DSPMolecularHub
 					continue;
 				}
 				int num8 = ((j < num7) ? matItems[j] : 0);
-				bool flag2 = Time.realtimeSinceStartup < matFlashUntil;
+				
 				if (num8 <= 0)
 				{
 					matIcons[j].sprite = null;
@@ -1491,11 +1368,7 @@ namespace DSPMolecularHub
 					matTags[j].text = (flag3 ? "外" : "内");
 					matTags[j].color = (flag3 ? new Color(0.45f, 0.95f, 0.75f) : new Color(0.95f, 0.78f, 0.38f));
 				}
-				if (flag2)
-				{
-					matFrames[j].color = new Color(0.32f, 0.55f, 0.3f, 0.95f);
-				}
-				else if (flag3)
+				if (flag3)
 				{
 					matFrames[j].color = new Color(0.1f, 0.28f, 0.24f, 0.95f);
 				}
@@ -1558,7 +1431,7 @@ namespace DSPMolecularHub
 			{
 				num12 = 0;
 			}
-			bool flag4 = Time.realtimeSinceStartup < matFlashUntil;
+			
 			for (int l = 0; l < 8; l++)
 			{
 				if (!(prodFrames[l] == null) && !(prodIcons[l] == null) && !(prodCounts[l] == null))
@@ -1577,7 +1450,7 @@ namespace DSPMolecularHub
 						prodIcons[l].sprite = itemProto3?.iconSprite;
 						prodIcons[l].color = Color.white;
 						prodCounts[l].text = "×" + prodCountVals[l];
-						prodFrames[l].color = (flag4 ? new Color(0.32f, 0.55f, 0.3f, 0.95f) : new Color(0.14f, 0.28f, 0.22f, 0.95f));
+						prodFrames[l].color = new Color(0.14f, 0.28f, 0.22f, 0.95f);
 					}
 				}
 			}
@@ -1638,7 +1511,7 @@ namespace DSPMolecularHub
 					detailPanel.gameObject.SetActive(value: true);
 				}
 			}
-			string stateInfo = "左键单击槽位选择配方，右键单击槽位可显示原版制造台UI\n左键单击原料或产物槽位可将其收入背包，右上角「仓库」按钮打开原版 60 格仓库";
+			string stateInfo = "左键单击槽位选择配方，右键单击槽位可显示原版制造台UI\n取放物品请点右上角「仓库」按钮，打开原版 60 格仓库界面";
 			stateText.text = stateInfo;
 			if (Input.GetKeyDown(KeyCode.Escape))
 			{

@@ -160,7 +160,7 @@ namespace DSPMolecularHub
 						sb.Length = 0;
 						sb.Append("[probe-anim] +").Append(value).Append("f ")
 							.Append(trackText[i]);
-						Plugin.Log.LogInfo(sb.ToString());
+						Plugin.Log.LogDebug(sb.ToString());
 					}
 				}
 			}
@@ -424,7 +424,7 @@ namespace DSPMolecularHub
 						sb.Length = 0;
 						sb.Append("[probe-ins] +").Append(value).Append("f ")
 							.Append(insText[k]);
-						Plugin.Log.LogInfo(sb.ToString());
+						Plugin.Log.LogDebug(sb.ToString());
 					}
 				}
 			}
@@ -478,7 +478,7 @@ namespace DSPMolecularHub
 				}
 			}
 			sb.Append("] ifacePool=").Append(interfacePoolId);
-			Plugin.Log.LogInfo(sb.ToString());
+			Plugin.Log.LogDebug(sb.ToString());
 		}
 
 		private static long InsSig(PlanetFactory pf, InserterComponent ins)
@@ -554,7 +554,7 @@ namespace DSPMolecularHub
 						.Append(assemblerComponent.recipeId);
 				}
 			}
-			Plugin.Log.LogInfo(sb.ToString());
+			Plugin.Log.LogDebug(sb.ToString());
 			DumpPool("assembler", factorySystem, "assemblerPool", "assemblerCursor", pf, entityId);
 			DumpPool("lab", factorySystem, "labPool", "labCursor", pf, entityId);
 			DumpPool("miner", factorySystem, "minerPool", "minerCursor", pf, entityId);
@@ -662,7 +662,7 @@ namespace DSPMolecularHub
 					{
 						sb.Append(" (空)");
 					}
-					Plugin.Log.LogInfo(sb.ToString());
+					Plugin.Log.LogDebug(sb.ToString());
 				}
 			}
 			catch (Exception ex)
@@ -703,7 +703,7 @@ namespace DSPMolecularHub
 						}
 					}
 				}
-				Plugin.Log.LogInfo(sb.ToString());
+				Plugin.Log.LogDebug(sb.ToString());
 			}
 			catch (Exception ex)
 			{
@@ -759,7 +759,7 @@ namespace DSPMolecularHub
 						}
 					}
 				}
-				Plugin.Log.LogInfo(sb.ToString());
+				Plugin.Log.LogDebug(sb.ToString());
 			}
 			catch (Exception ex)
 			{
@@ -809,7 +809,7 @@ namespace DSPMolecularHub
 					}
 				}
 				sb.Append(']');
-				Plugin.Log.LogInfo(sb.ToString());
+				Plugin.Log.LogDebug(sb.ToString());
 				int powerConId = pf.entityPool[entityId].powerConId;
 				if (powerConId > 0 && pf.powerSystem != null && powerConId < pf.powerSystem.consumerPool.Length)
 				{
@@ -840,7 +840,7 @@ namespace DSPMolecularHub
 							.Append(" consumers=")
 							.Append((powerNetwork.consumers != null) ? powerNetwork.consumers.Count : (-1));
 					}
-					Plugin.Log.LogInfo(sb.ToString());
+					Plugin.Log.LogDebug(sb.ToString());
 				}
 				if (GameMain.statistics == null || GameMain.statistics.production == null || GameMain.statistics.production.factoryStatPool == null || pf.index < 0 || pf.index >= GameMain.statistics.production.factoryStatPool.Length)
 				{
@@ -877,7 +877,7 @@ namespace DSPMolecularHub
 					}
 					stringBuilder.Append(value).Append(' ');
 				}
-				Plugin.Log.LogInfo(sb.ToString());
+				Plugin.Log.LogDebug(sb.ToString());
 				sb.Length = 0;
 				sb.Append("[probe-stats] stat reg: productCursor=").Append(factoryProductionStat.productCursor);
 				int[] array2 = new int[8] { 1101, 1102, 1104, 1201, 1202, 1203, 1204, 1301 };
@@ -890,7 +890,7 @@ namespace DSPMolecularHub
 						.Append("/c")
 						.Append(value3);
 				}
-				Plugin.Log.LogInfo(sb.ToString());
+				Plugin.Log.LogDebug(sb.ToString());
 				sb.Length = 0;
 				sb.Append("[probe-stats] productPool:");
 				int num3 = 0;
@@ -921,7 +921,7 @@ namespace DSPMolecularHub
 					}
 				}
 				sb.Append(" nonzero=").Append(num3);
-				Plugin.Log.LogInfo(sb.ToString());
+				Plugin.Log.LogDebug(sb.ToString());
 			}
 			catch (Exception ex)
 			{

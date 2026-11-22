@@ -37,7 +37,7 @@ namespace DSPMolecularHub
 				}
 				if (blockedLogs++ < 20)
 				{
-					Plugin.Log.LogInfo($"[ui] 已拦截枢纽仓库的「{what}」操作（避免破坏分配表；debug=1 可临时放行）");
+					Plugin.Log.LogDebug($"[ui] 已拦截枢纽仓库的「{what}」操作（避免破坏分配表；debug=1 可临时放行）");
 				}
 				return false;
 			}

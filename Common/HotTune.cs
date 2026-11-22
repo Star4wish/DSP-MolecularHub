@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -56,6 +56,7 @@ namespace DSPMolecularHub
 
 		/// <summary>P5：是否给枢纽 prefabDesc 打开多层堆叠（multiLevel/lapJoint）。默认开，stack=0 可关闭。</summary>
 		public static bool Stack = true;
+
 
 		private static DateTime lastWriteUtc = DateTime.MinValue;
 
@@ -149,7 +150,7 @@ namespace DSPMolecularHub
 						{
 							HubDebug.RequestSnapshot();
 						}
-						Plugin.Log.LogInfo(v ? "[dbg] 调试总闸已打开：详细日志 + 自检探针 + 每 300 tick 写枢纽状态快照。" : "[dbg] 调试总闸已关闭。");
+						Plugin.Log.LogDebug(v ? "[dbg] 调试总闸已打开：详细日志 + 自检探针 + 每 300 tick 写枢纽状态快照。" : "[dbg] 调试总闸已关闭。");
 					}
 					break;
 				case "selftest":
@@ -157,7 +158,7 @@ namespace DSPMolecularHub
 					{
 						SelfTest = v;
 						list.Add("selftest=" + (int)(v ? 1 : 0));
-						Plugin.Log.LogInfo(v ? "[P0-TEST] 自检已打开：将在本地行星自动建造一台枢纽并投料观察。" : "[P0-TEST] 自检已关闭。");
+						Plugin.Log.LogDebug(v ? "[P0-TEST] 自检已打开：将在本地行星自动建造一台枢纽并投料观察。" : "[P0-TEST] 自检已关闭。");
 					}
 					break;
 				case "drive":
@@ -301,12 +302,13 @@ namespace DSPMolecularHub
 						list.Add("stack=" + (int)(v ? 1 : 0));
 					}
 					break;
+
 				default:
 					list2.Add(text2);
 					break;
 				}
 			}
-			string text4 = string.Format("tick={0} debug={1} drive={2} rebalance={3} chain={4} holdMul={5} holdFloor={6} productCap={7} chainReserve={8} exportIntermediates={9} slotSpeed={10} busCap={11} requestMul={12} requestFloor={13} animFix={14} powerFix={15} probeAnim={16} probeIns={17} probeStats={18} copypaste={19} stack={20}", TickEnabled ? 1 : 0, Debug ? 1 : 0, VanillaDrive ? "vanilla" : "mod", Rebalance ? 1 : 0, Chain ? 1 : 0, HoldMul, HoldFloor, ProductCap, ChainReserve, ExportIntermediates ? 1 : 0, SlotSpeedInt, BusCap, RequestMul, RequestFloor, AnimFix ? 1 : 0, PowerFix ? 1 : 0, ProbeAnim ? 1 : 0, ProbeIns ? 1 : 0, ProbeStats ? 1 : 0, CopyPaste ? 1 : 0, Stack ? 1 : 0);
+			string text4 = string.Format("tick={0} debug={1} selftest={2} stack={3} holdmul={4} holdfloor={5} copypaste={6} animfix={7} powerfix={8}", TickEnabled ? 1 : 0, Debug ? 1 : 0, SelfTest ? 1 : 0, Stack ? 1 : 0, HoldMul, HoldFloor, CopyPaste ? 1 : 0, AnimFix ? 1 : 0, PowerFix ? 1 : 0);
 			if (first)
 			{
 				HubWindow.DebugEnabled = Debug;
@@ -314,11 +316,11 @@ namespace DSPMolecularHub
 			}
 			else if (list.Count > 0)
 			{
-				Plugin.Log.LogInfo("[hot-tune] 在线更新（无需重启游戏）：" + string.Join(", ", list.ToArray()) + " | 当前 " + text4);
+				Plugin.Log.LogDebug("[hot-tune] 在线更新（无需重启游戏）：" + string.Join(", ", list.ToArray()) + " | 当前 " + text4);
 			}
 			if (list2.Count > 0)
 			{
-				Plugin.Log.LogInfo("[hot-tune] 忽略未知键：" + string.Join(", ", list2.ToArray()));
+				Plugin.Log.LogDebug("[hot-tune] 忽略未知键：" + string.Join(", ", list2.ToArray()));
 			}
 		}
 

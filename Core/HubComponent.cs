@@ -121,13 +121,23 @@ namespace DSPMolecularHub
 
 		internal static void GiveToPlayer(Player player, int itemId, int count, int objId)
 		{
+			GiveToPlayer(player, itemId, count, 0, objId);
+		}
+
+		/// <summary>0.2.2：退还物品时把品质点数一起交给玩家（旧版写死 inc=0，退款/拆除必丢点）。</summary>
+		internal static void GiveToPlayer(Player player, int itemId, int count, int inc, int objId)
+		{
 			if (player == null || itemId <= 0 || count <= 0)
 			{
 				return;
 			}
 			try
 			{
-				int num = player.TryAddItemToPackage(itemId, count, 0, throwTrash: true, objId);
+				if (inc < 0)
+				{
+					inc = 0;
+				}
+				int num = player.TryAddItemToPackage(itemId, count, inc, throwTrash: true, objId);
 				if (num > 0)
 				{
 					UIItemup.Up(itemId, num);
@@ -170,7 +180,7 @@ namespace DSPMolecularHub
 				if (signLogCount < 120)
 				{
 					signLogCount++;
-					Plugin.Log.LogInfo("[sign] 枢纽实体 signType=" + entitySignPool[entityId].signType + " → 压制为 0（隐藏）");
+					Plugin.Log.LogDebug("[sign] 枢纽实体 signType=" + entitySignPool[entityId].signType + " → 压制为 0（隐藏）");
 				}
 				entitySignPool[entityId].signType = 0u;
 			}
@@ -215,7 +225,7 @@ namespace DSPMolecularHub
 				{
 					Plugin.Log.LogWarning("[P0] 储藏组件 InitConn 失败：" + ex.Message);
 				}
-				Plugin.Log.LogInfo($"[P0] 为枢纽实体 {entityId} 补建储藏组件：storageId={factory.entityPool[entityId].storageId}，size={storageComponent.size}");
+				Plugin.Log.LogDebug($"[P0] 为枢纽实体 {entityId} 补建储藏组件：storageId={factory.entityPool[entityId].storageId}，size={storageComponent.size}");
 				return storage;
 			}
 			catch (Exception ex2)
@@ -319,6 +329,11 @@ namespace DSPMolecularHub
 					HubDebug.AppendIntArray(sb, assemblerComponent.incServed);
 					sb.Append(",\"produced\":");
 					HubDebug.AppendIntArray(sb, assemblerComponent.produced);
+					// 0.2.2：喂入等级快照与最终取用的批次等级（读档后应来自存档 fast feedLevels，
+					// 旧存档则由 served/incServed 推导），排查丢点时可直接看这两个字段。
+					sb.Append(",\"feed\":");
+					HubDebug.AppendIntArray(sb, slotFeedLevels[j]);
+					sb.Append(",\"inputLevel\":").Append(SlotInputLevel(j, ref assemblerComponent));
 					sb.Append(",\"needs\":");
 					HubDebug.AppendIntArray(sb, assemblerComponent.needs);
 					if (assemblerComponent.recipeExecuteData != null)
@@ -378,7 +393,7 @@ namespace DSPMolecularHub
 				factorySystem.assemblerPool[num3].entityId = 0;
 				factorySystem.assemblerPool[num3].pcId = hubPcId;
 				slotIds[index] = num3;
-				Plugin.Log.LogInfo($"[P0] 槽位 {index} 组件已脱离实体：pool={num3}，entityId=0，pcId={hubPcId}");
+				Plugin.Log.LogDebug($"[P0] 槽位 {index} 组件已脱离实体：pool={num3}，entityId=0，pcId={hubPcId}");
 				return;
 			}
 			int num2 = -1;
@@ -410,7 +425,7 @@ namespace DSPMolecularHub
 				FactorySystem factorySystem = ((factory != null) ? factory.factorySystem : null);
 				if (factorySystem == null)
 				{
-					Plugin.Log.LogInfo("[F1] " + tag + "：factorySystem=null");
+					Plugin.Log.LogDebug("[F1] " + tag + "：factorySystem=null");
 					return;
 				}
 				int assemblerId = factory.entityPool[entityId].assemblerId;
@@ -503,16 +518,16 @@ namespace DSPMolecularHub
 				stringBuilder.Append("，接口位与槽位冲突=").Append(flag2);
 				if (flag2)
 				{
-					Plugin.Log.LogInfo(stringBuilder.ToString());
+					Plugin.Log.LogDebug(stringBuilder.ToString());
 				}
 				else
 				{
-					Plugin.Log.LogInfo(stringBuilder.ToString());
+					Plugin.Log.LogDebug(stringBuilder.ToString());
 				}
 			}
 			catch (Exception ex)
 			{
-				Plugin.Log.LogInfo("[F1] 诊断日志失败：" + ex.Message);
+				Plugin.Log.LogDebug("[F1] 诊断日志失败：" + ex.Message);
 			}
 		}
 
@@ -864,7 +879,7 @@ namespace DSPMolecularHub
 			}
 			if (num > 0)
 			{
-				Plugin.Log.LogInfo($"[save] 实体 {entityId}：按存档槽位下标重连 {num} 个配方槽");
+				Plugin.Log.LogDebug($"[save] 实体 {entityId}：按存档槽位下标重连 {num} 个配方槽");
 			}
 		}
 
@@ -932,7 +947,7 @@ namespace DSPMolecularHub
 			}
 			if (num2 > 0)
 			{
-				Plugin.Log.LogInfo("[copypaste] 有 " + num2 + " 条配方尚未解锁，已跳过对应槽位");
+				Plugin.Log.LogDebug("[copypaste] 有 " + num2 + " 条配方尚未解锁，已跳过对应槽位");
 			}
 			string allocErr;
 			if (!TryRebuildAllocation(out allocErr) && !string.IsNullOrEmpty(allocErr))

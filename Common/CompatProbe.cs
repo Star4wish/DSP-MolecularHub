@@ -39,7 +39,7 @@ namespace DSPMolecularHub
 					return;
 				}
 				new Harmony("org.xcm.dsp.molecularhub.compatprobe").Patch(methodInfo, new HarmonyMethod(AccessTools.Method(typeof(CompatProbe), "SkipBrokenPostfix")));
-				Plugin.Log.LogInfo("[compat-probe] 已停用 CommonAPI 的 Select 后缀 ChangeSelectDefault（它在 0.10.35.29151 上无条件抛 NRE；本环境没有移除任何原版 proto，停用无副作用）");
+				Plugin.Log.LogDebug("[compat-probe] 已停用 CommonAPI 的 Select 后缀 ChangeSelectDefault（它在 0.10.35.29151 上无条件抛 NRE；本环境没有移除任何原版 proto，停用无副作用）");
 			}
 			catch (Exception ex)
 			{
@@ -114,7 +114,7 @@ namespace DSPMolecularHub
 			selfTestDone = true;
 			try
 			{
-				Plugin.Log.LogInfo("[compat-probe] Select 自检：异常 " + num + " 次（关键指标，应为 0）；铁块1001=" + ((itemProto == null) ? "null" : "ok") + "；枢纽物品" + HubConst.RuntimeItemId + "=" + ((itemProto2 == null) ? "null" : "ok") + "；枢纽配方" + HubConst.RuntimeRecipeId + "=" + ((recipeProto == null) ? "null" : "ok") + "；游戏内=" + flag + "，用时 " + (int)totalSeconds + "s");
+				Plugin.Log.LogDebug("[compat-probe] Select 自检：异常 " + num + " 次（关键指标，应为 0）；铁块1001=" + ((itemProto == null) ? "null" : "ok") + "；枢纽物品" + HubConst.RuntimeItemId + "=" + ((itemProto2 == null) ? "null" : "ok") + "；枢纽配方" + HubConst.RuntimeRecipeId + "=" + ((recipeProto == null) ? "null" : "ok") + "；游戏内=" + flag + "，用时 " + (int)totalSeconds + "s");
 			}
 			catch (Exception ex)
 			{

@@ -43,7 +43,7 @@ namespace DSPMolecularHub
 					return null;
 				}
 				texture2D.Apply();
-				Plugin.Log.LogInfo("使用插件目录下的自定义图标：" + text);
+				Plugin.Log.LogDebug("使用插件目录下的自定义图标：" + text);
 				return Sprite.Create(texture2D, new Rect(0f, 0f, texture2D.width, texture2D.height), new Vector2(0.5f, 0.5f));
 			}
 			catch (Exception ex)
@@ -106,7 +106,7 @@ namespace DSPMolecularHub
 			if (field != null)
 			{
 				field.SetValue(item, sprite);
-				Plugin.Log.LogInfo("已写入青金色图标。");
+				Plugin.Log.LogDebug("已写入青金色图标。");
 			}
 			else
 			{

@@ -82,7 +82,7 @@ namespace DSPMolecularHub
 			BuildJson(sb);
 			string text = SnapshotPath;
 			File.WriteAllText(text, sb.ToString(), new UTF8Encoding(false));
-			Plugin.Log.LogInfo("[dbg] 枢纽调试快照 -> " + text + "（" + sb.Length + " 字节，" + HubRegistry.All.Count + " 台枢纽）");
+			Plugin.Log.LogDebug("[dbg] 枢纽调试快照 -> " + text + "（" + sb.Length + " 字节，" + HubRegistry.All.Count + " 台枢纽）");
 		}
 
 		private static void BuildJson(StringBuilder sb)

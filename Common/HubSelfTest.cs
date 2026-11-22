@@ -583,7 +583,7 @@ namespace DSPMolecularHub
 			PlanetData planet = GameMain.localPlanet;
 			if (planet == null || factory == null)
 			{
-				Plugin.Log.LogInfo("[P6-TEST] 跳过：没有本地行星/工厂");
+				Plugin.Log.LogDebug("[P6-TEST] 跳过：没有本地行星/工厂");
 				return;
 			}
 			if (!IcarusInject.Installed)
@@ -592,7 +592,7 @@ namespace DSPMolecularHub
 			}
 			if (!IcarusInject.Installed)
 			{
-				Plugin.Log.LogInfo("[P6-TEST] 跳过：未安装 IcarusII，插件其余功能不受影响");
+				Plugin.Log.LogDebug("[P6-TEST] 跳过：未安装 IcarusII，插件其余功能不受影响");
 				return;
 			}
 			int entityId = hubEntity;
@@ -610,23 +610,23 @@ namespace DSPMolecularHub
 			}
 			if (entityId <= 0)
 			{
-				Plugin.Log.LogInfo("[P6-TEST] 跳过：没有可测的枢纽实体");
+				Plugin.Log.LogDebug("[P6-TEST] 跳过：没有可测的枢纽实体");
 				return;
 			}
 			string json;
 			string error;
 			if (!IcarusInject.TryProbe(planet, entityId, out json, out error))
 			{
-				Plugin.Log.LogInfo("[P6-TEST] 失败：反射调 BuildData 出错（entity=" + entityId + "）→ " + error);
+				Plugin.Log.LogDebug("[P6-TEST] 失败：反射调 BuildData 出错（entity=" + entityId + "）→ " + error);
 				return;
 			}
 			if (json != null && json.IndexOf("\"molecularHub\"", StringComparison.Ordinal) >= 0)
 			{
-				Plugin.Log.LogInfo("[P6-TEST] 通过：返回体含 molecularHub（entity=" + entityId + "，长度=" + json.Length + "）");
+				Plugin.Log.LogDebug("[P6-TEST] 通过：返回体含 molecularHub（entity=" + entityId + "，长度=" + json.Length + "）");
 				return;
 			}
 			string head = ((json != null && json.Length > 240) ? json.Substring(0, 240) : json);
-			Plugin.Log.LogInfo("[P6-TEST] 失败：返回体不含 molecularHub（entity=" + entityId + "，长度=" + ((json == null) ? 0 : json.Length) + "）片段=" + head);
+			Plugin.Log.LogDebug("[P6-TEST] 失败：返回体不含 molecularHub（entity=" + entityId + "，长度=" + ((json == null) ? 0 : json.Length) + "）片段=" + head);
 		}
 
 		private static string Join(int[] array)
@@ -649,7 +649,7 @@ namespace DSPMolecularHub
 
 		private static void Log(string message)
 		{
-			Plugin.Log.LogInfo("[P0-TEST] " + message);
+			Plugin.Log.LogDebug("[P0-TEST] " + message);
 		}
 	}
 }

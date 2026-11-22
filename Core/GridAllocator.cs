@@ -358,7 +358,7 @@ namespace DSPMolecularHub
 			if (storageComponent.bans != num3)
 			{
 				storageComponent.SetBans(num3);
-				Plugin.Log.LogInfo($"[alloc] 仓库自动化输入限制：实体 {entityId} 允许前 {num2}/{num} 格（bans={num3}，已筛选 {num2} 格）");
+				Plugin.Log.LogDebug($"[alloc] 仓库自动化输入限制：实体 {entityId} 允许前 {num2}/{num} 格（bans={num3}，已筛选 {num2} 格）");
 			}
 		}
 
@@ -417,7 +417,7 @@ namespace DSPMolecularHub
 			}
 			if (num > 0)
 			{
-				Plugin.Log.LogInfo($"[alloc] 改配方：旧配方独有的 {num} 个库存已退回玩家背包（实体 {entityId}）");
+				Plugin.Log.LogDebug($"[alloc] 改配方：旧配方独有的 {num} 个库存已退回玩家背包（实体 {entityId}）");
 				try
 				{
 					UIRealtimeTip.Popup($"旧配方库存 {num} 个已退回背包".Translate());
@@ -483,7 +483,7 @@ namespace DSPMolecularHub
 			}
 			if (num > 0 || num2 > 0)
 			{
-				Plugin.Log.LogInfo($"[save] v2 总线余量迁移（实体 {entityId}）：入仓 {num}，退玩家 {num2}");
+				Plugin.Log.LogDebug($"[save] v2 总线余量迁移（实体 {entityId}）：入仓 {num}，退玩家 {num2}");
 			}
 		}
 
@@ -591,7 +591,7 @@ namespace DSPMolecularHub
 			}
 			RecordAllocation(array, num, num2, true, "");
 			PushNeedsToEntity();
-			Plugin.Log.LogInfo($"[alloc] 实体 {entityId} 分配重建：输入 {num} 格 / 产物 {num2} 格 / 预留 {HubConst.ReservedGrids} 格；仓库 type={(storage != null ? storage.type.ToString() : "null")}（r{allocRevision}）");
+			Plugin.Log.LogDebug($"[alloc] 实体 {entityId} 分配重建：输入 {num} 格 / 产物 {num2} 格 / 预留 {HubConst.ReservedGrids} 格；仓库 type={(storage != null ? storage.type.ToString() : "null")}（r{allocRevision}）");
 			return true;
 		}
 
@@ -662,7 +662,7 @@ namespace DSPMolecularHub
 			RecordAllocation(array2, num2, num3, true, "");
 			// 4) 真正换配方
 			ApplyRecipeToPool(index, num, recipeId);
-			Plugin.Log.LogInfo($"[alloc] 槽位 {index} 配方 {recipeId2} → {recipeId}；分配：输入 {num2} 格 / 产物 {num3} 格 / 预留 {HubConst.ReservedGrids} 格（r{allocRevision}）");
+			Plugin.Log.LogDebug($"[alloc] 槽位 {index} 配方 {recipeId2} → {recipeId}；分配：输入 {num2} 格 / 产物 {num3} 格 / 预留 {HubConst.ReservedGrids} 格（r{allocRevision}）");
 			return true;
 		}
 

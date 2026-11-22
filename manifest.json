@@ -1,11 +1,11 @@
 {
-  "name": "DSP_MolecularHub",
-  "version_number": "0.2.0",
-  "website_url": "",
-  "description": "分子装配枢纽把八道工序折叠进一台建筑：一座 60 格原生仓库内建 8 个脱离实体的配方槽，槽位每 tick 按配方缺口自动从仓库取料、产物自动回仓，仓库格子由分配器按配方自动规划，分拣器指向后按缺口自动广告所需输入；沿用原版制造台模型（染成青金色）与界面，宇宙矩阵阶段解锁；支持 Shift 复制/粘贴与蓝图整厂迁移。适配 DSP 0.10.35 / BepInEx 5.4 / CommonAPI 1.6.7。",
-  "dependencies": [
-    "xiaoye97-BepInEx-5.4.17",
-    "CommonAPI-CommonAPI-1.6.7",
-    "xiaoye97-LDBTool-3.0.3"
-  ]
+    "name":  "DSP_MolecularHub",
+    "version_number":  "0.2.2",
+    "website_url":  "",
+    "description":  "分子装配枢纽把八道工序折叠进一台建筑：一座 60 格原生仓库内建 8 个脱离实体的配方槽，槽位每 tick 按配方缺口自动从仓库取料、产物自动回仓，仓库格子由分配器按配方自动规划，分拣器指向后按缺口自动广告所需输入；沿用原版制造台模型（染成青金色）与界面，宇宙矩阵阶段解锁；支持 Shift 复制/粘贴与蓝图整厂迁移。适配 DSP 0.10.35 / BepInEx 5.4 / CommonAPI 1.6.7。",
+    "dependencies":  [
+                         "xiaoye97-BepInEx-5.4.17",
+                         "CommonAPI-CommonAPI-1.6.7",
+                         "xiaoye97-LDBTool-3.0.3"
+                     ]
 }

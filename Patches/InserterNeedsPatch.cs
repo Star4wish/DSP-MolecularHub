@@ -241,7 +241,7 @@ namespace DSPMolecularHub
 			}
 			if (num2 > 0 && rebindLogs++ < 20)
 			{
-				Plugin.Log.LogInfo($"[needs] 枢纽 {hubEntityId}：{num2} 个分拣器恢复原版入库逻辑（careNeeds=false，广告已清空）");
+				Plugin.Log.LogDebug($"[needs] 枢纽 {hubEntityId}：{num2} 个分拣器恢复原版入库逻辑（careNeeds=false，广告已清空）");
 			}
 		}
 
@@ -326,7 +326,7 @@ namespace DSPMolecularHub
 			}
 			if (num > 0 && rebindLogs++ < 20)
 			{
-				Plugin.Log.LogInfo($"[needs] 枢纽 {hubEntityId}：为 {num} 个分拣器打开 careNeeds，广告={JoinItems(hub.BuildAdvertisedNeeds())}");
+				Plugin.Log.LogDebug($"[needs] 枢纽 {hubEntityId}：为 {num} 个分拣器打开 careNeeds，广告={JoinItems(hub.BuildAdvertisedNeeds())}");
 			}
 		}
 
@@ -382,7 +382,7 @@ namespace DSPMolecularHub
 			}
 			if (num > 0)
 			{
-				Plugin.Log.LogInfo($"[needs] 读档兜底：为 {num} 个指向枢纽的分拣器补开 careNeeds");
+				Plugin.Log.LogDebug($"[needs] 读档兜底：为 {num} 个指向枢纽的分拣器补开 careNeeds");
 			}
 		}
 

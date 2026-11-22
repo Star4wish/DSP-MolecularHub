@@ -16,6 +16,10 @@ namespace DSPMolecularHub
 			/// <summary>0.2.0 实机回归修复：记录 8 个配方槽在 assemblerPool 里的池下标，读档时优先按它重连，避免槽位重连失败导致配方丢失。</summary>
 			public int[] slotPoolIds = new int[0];
 
+			/// <summary>0.2.2：8 槽 × 8 输入的喂入等级快照（-1 = 未知）。不存这个的话，读档后
+			/// 槽位已满料、喂料器不再补料，饱和槽位推回仓库的积压产物会按 0 点入仓。</summary>
+			public int[] feedLevels = new int[0];
+
 			public int[] busItems = new int[0];
 
 			public int[] busCounts = new int[0];
@@ -92,7 +96,7 @@ namespace DSPMolecularHub
 					if (assemblerComponent.recipeId > 0 && entityId <= 0)
 					{
 						// 0.2.0 实机回归修复：带配方的「脱离实体」槽位不再当孤儿删掉——此前这一步会把玩家配方一起删了。
-						Plugin.Log.LogInfo($"[cleanup] 保留带配方的游离装配组件：池 {k} recipe={assemblerComponent.recipeId}（等枢纽重连）");
+						Plugin.Log.LogDebug($"[cleanup] 保留带配方的游离装配组件：池 {k} recipe={assemblerComponent.recipeId}（等枢纽重连）");
 						continue;
 					}
 					if ((entityId <= 0 || entityId >= factory.entityPool.Length || factory.entityPool[entityId].id <= 0 || factory.entityPool[entityId].assemblerId != k) && (entityId <= 0 || entityId >= factory.entityPool.Length || factory.entityPool[entityId].id <= 0 || factory.entityPool[entityId].protoId != HubConst.RuntimeItemId || FindByEntity(factory, entityId) != null))
@@ -101,7 +105,7 @@ namespace DSPMolecularHub
 						int recipeId = assemblerComponent.recipeId;
 						factorySystem.RemoveAssemblerComponent(k);
 						num++;
-						Plugin.Log.LogInfo($"[cleanup] 删除孤儿装配组件：池 {k} entityId={entityId} proto={num3} recipe={recipeId}（实体并不拥有它，旧版 bug 遗留）");
+						Plugin.Log.LogDebug($"[cleanup] 删除孤儿装配组件：池 {k} entityId={entityId} proto={num3} recipe={recipeId}（实体并不拥有它，旧版 bug 遗留）");
 					}
 				}
 			}
@@ -510,6 +514,7 @@ namespace DSPMolecularHub
 							hubSave.entityId = item.Key;
 							hubSave.recipes = value2.ExportRecipes();
 							hubSave.slotPoolIds = value2.ExportSlotPoolIds();
+							hubSave.feedLevels = value2.ExportSlotFeedLevels();
 							hubSave.busItems = new int[0]; hubSave.busCounts = new int[0];
 							list.Add(hubSave);
 						}
@@ -524,7 +529,7 @@ namespace DSPMolecularHub
 					planetSection.hubs = list;
 					flag = HubSaveStore.SaveTrailer(saveFilePath, planetSection);
 				}
-				Plugin.Log.LogInfo(string.Format("枢纽存档已写入（{0} 台，planet={1}，key={2}，存档附加数据={3}）。", list.Count, num, text, flag ? "成功" : "未写入"));
+				Plugin.Log.LogDebug(string.Format("枢纽存档已写入（{0} 台，planet={1}，key={2}，存档附加数据={3}）。", list.Count, num, text, flag ? "成功" : "未写入"));
 			}
 			catch (Exception ex)
 			{
@@ -558,6 +563,9 @@ namespace DSPMolecularHub
 						{
 							hubComponent.AdoptSlotPoolIds(hubSave.slotPoolIds);
 							hubComponent.ImportRecipes(hubSave.recipes);
+							// 0.2.2：恢复喂入等级快照。旧存档没有这个字段（空数组）时保持“未知”，
+							// 由 HubFeeder.SlotInputLevel 从 served/incServed 回退推导。
+							hubComponent.AdoptSlotFeedLevels(hubSave.feedLevels);
 							if (hubSave.busItems != null && hubSave.busCounts != null && hubSave.busItems.Length > 0)
 							{
 								hubComponent.ImportLegacyBus(hubSave.busItems, hubSave.busCounts);
@@ -568,7 +576,7 @@ namespace DSPMolecularHub
 				}
 				if (num2 > 0)
 				{
-					Plugin.Log.LogInfo($"已从存档附加数据恢复 {num2} 台配置（planet={num}）。");
+					Plugin.Log.LogDebug($"已从存档附加数据恢复 {num2} 台配置（planet={num}）。");
 				}
 			}
 			catch (Exception ex)

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.2.2 — 2026-11-22
+
+**修复「饱合枢纽存读档后新入仓产物丢品质点数」（用户实机报告，dspqsnew 两台枢纽复现）**。排查结论见 `开发文档\品质点数-存读档丢失-排查结论.md`：丢点**不在存档层**——原版 `AssemblerComponent.Export` v6 会把槽位 `served/incServed/produced/recipeId` 全写进 `.dsv`，读档后与存档前逐字节一致；真正丢的是本 MOD 0.2.1 引入的「喂入流等级快照」（纯运行时字段）。本版按 A/B/C 三组修复：
+
+- **A｜喂入等级快照入档（根治）**：`HubSave` 新增 `feedLevels`（8 槽 × 8 输入扁平数组，-1 = 未知），随存档尾块保存/恢复。饱合槽位读档后仍是满料、喂料器不会补料，旧版因此拿不到等级，把积压产物按 **0 点** 推进仓库；现在等级直接从存档恢复。
+- **A2｜尾块 schema v5（同时修掉一个从 v1 起就存在的隐藏 bug）**：反编译+实测确认 `JsonUtility` 会**静默丢弃“嵌套类的 List”**——`TrailerFile.planets` 永远序列化不出来，所以本 MOD 历史存档尾块一直是 13 字节的 `{"version":N}`（配方/槽位下标从来没真正落盘，只是靠原版槽位组件自带的 `recipeId` 撑着，因此一直没被发现）。v5 把尾块改成纯扁平数组（`int[]`/`string[]`）：`planetIndex/key` + 每台枢纽一行的 `hubEntityId/hubRecipes/hubSlotPoolIds/hubFeedLevels`。v2/v3/v4 旧档照常可读（旧档本来就是空段，不丢任何数据），首次保存自动升 v5。
+- **B｜旧存档回退推导**：没有 `feedLevels` 的旧档，槽位又已经满料时，用原版字段 `served/incServed` 推导单件等级（四舍五入）——`24/6=4`，读档后立刻就是 4 点，不必等第一次补料；产物升品 roll 也随之恢复。C 组修复保证 `served/incServed` 成对清扣，这条回退不会再被“孤儿点数”污染。
+- **C｜把其余 0 点交付路径全部修掉**（这些路径当前多为死代码，但恢复调用即丢点）：
+  - `RefundAllToPlayer`：拆除/清空枢纽时仓库格里的点数不再被丢弃（旧版传 `inc=0`）；
+  - `RefundSlotToStorageOrPlayer`：积压 `produced[]` 按当前产物等级回仓（旧版 0 点）；**在制品**（`time>0`，原料已从 `served` 扣掉）由本 MOD 按 `requireCounts` 自己补发并带等级，不再交给原版 `TakeBackItems_Assembler`（那条路径把 inc 写死成 0），随后清空缓冲并停批，避免二次发放；
+  - `TakeProductStock` / `TakeStock`：按比例带上点数并把 inc 交还调用方（旧版把取出的 inc 丢掉、积压写 0）；
+  - `GiveBack`：退回仓库时带点数；
+  - `EndSlotMirror`：只读镜像期间配方被改过时，**先连点数退款**再切配方（0.2.1 只清 `served/incServed`，物品和点数一起丢）。
+- **调试字段**：`hub-debug.json` 每槽新增 `feed`（存档快照）与 `inputLevel`（最终取用等级，含回退推导），排查丢点时可直接对照。
+- **实机验证（dspqsnew，2 台枢纽 18958/19209，DSP 0.10.35.29151 + QS 0.20.1）**：
+  - 旧档（无 feedLevels）读档后 `feed=[-1,…]`、`inputLevel=4`（B 回退），取 50 件 1204 后回填 50 件 +200 点 → 产物格 **100/400 = 4.00 点/件**（修复前同场景回填为 **2.00**）；
+  - 退出存盘后尾块变为 702 字符的 v5：`{"version":5,"planetIndex":[1],…,"hubEntityId":[18958,19209],"hubRecipes":[…],"hubSlotPoolIds":[…],"hubFeedLevels":[4,4,4,-1,…]}`；
+  - 再次读档，`feed` 直接为 `[4,4,4,-1,…]`（不需要先补料），取 50 件后回填仍 **4.00 点/件**；`[inc] 升品命中：输入等级 4 → 产物等级 5` 正常。
+- **版本号**：`0.2.2` / 构建指纹 `v0.2.2-feedpersist` / `AssemblyVersion 0.2.2.0`；`manifest.json` 同步 `0.2.2`。
+
+## 0.2.1 — 2026-11-22
+
+**修复与 DSPQualitySystem 共存时的增产点数（inc/品质点）问题**（用户实机报告，dspqsnew 存档复现）：
+
+- **产物继承增产点数（R-1）**：原版 `AssemblerComponent.produced[]` 不携带 inc，本 MOD 直接搬 `produced[]` 进仓库时从不写 inc → 枢纽产物恒为 0 点。现在产物入库时按「喂入流等级」附加点数：喂料器每 tick 记录该槽各输入**实际喂入物品的平均点数**（每槽×每输入的快照，不受 incServed 历史比值污染），产物基础等级 = 各输入的最小值。
+- **建筑升品（R-2，与 QS 同语义）**：产物入库前反射调用 DSPQualitySystem 的 `QualityRules.RollCycleQuality(planetId, entityId, 基础等级)` 做品质升品 roll（例：4 点建筑 10% 概率 +1 → 产物均值 4.1），与 QS 自家装配器完全一致；反射不可用时按 QS 相同规则本地复刻（chance 取自 QS 的 `SpeedBonusFrom` 曲线、mode 取自 `DoubleUpgradeAtClamped`/`ExtraUpgradeAboveClamped`）；未装 QS 时回退为基础等级。产物总点数 = 等级 × 件数，写进产物筛选格的 `grid.inc`。
+- **建筑品质带来的生产加速（QS P3 等价）**：QS 的加速是改 `AssemblerComponent.InternalUpdate` 的 `power` 参数并按 `__instance.entityId` 查品质；本 MOD 的槽位是 `entityId=0` 的游离组件，QS 必然跳过 → 由本 MOD 自己按 QS 的 `SpeedFactorFor` 曲线换算倍数，幂等地把槽位 `speed = 基准 × 倍数`（4 点 → ×1.10，速度 10000 → 11000）。品质为 0 点的枢纽不受影响。
+- **两个"为什么之前没生效"的根因**：① 品质表键是 `PlanetFactory.planetId`（= `planet.id`），此前误用 `planet.index`，查表错位导致 `buildingInc` 读成 0、升品与加速全部失效；② `RollCycleQuality` 的反射查找原为"只查一次"，若首次早于 QS 程序集可解析就永久锁定为 null；现在改为可重试（最多 5 次）并在失败时走本地同规则 roll。
+- **"原料点数重新分配/虚高"（两种 0 点、一种 10 点）**：三个来源全部修复——
+  ① 右键配方槽开原版制造台窗（只读镜像）关闭时 `EndSlotMirror` 只清 `served[]` 不清 `incServed[]`，旧点数孤留叠加 → 现在只在配方真正变更时才清，且两个数组一起清；
+  ② 手动收料 `TakeStock` 从槽位扣 `served` 时不扣 `incServed` → 现在按比例同步扣除；
+  ③ 产物等级不再依赖 `incServed/served` 历史比值（改用喂入流快照），历史存档里的遗留虚高也不会再影响产物点数。
+- 全部修复在本 MOD 内，DSPQualitySystem 零改动；除产物点数与槽位速度外不对 QS 其它系统产生任何调用。
+- **界面简化（用户要求）**：删除「点击原料/产物槽位收入背包」功能（现统一走右上角「仓库」按钮打开原版 60 格仓库取放物品），底部说明同步更新；同时移除开发用的 `devload` 自动读档键（发布版从不包含）。
+- **发布整理（0.2.1）**：默认关闭全部调试输出——所有诊断日志由 `LogInfo` 降级为 `LogDebug`（需 `debug=1` 且 BepInEx 日志级别为 Debug 才输出），发布版启动只留「加载 / 构建指纹 / hot-tune 配置」3 行；`hot-tune` 日志只打印玩家有效键（不再输出已失效的旧总线键）；`[BepInPlugin]` 版本号同步为 `0.2.1`（消除 BepInEx 的旧版本告警显示）；`hot-tune.example.txt` 不含任何调试/诊断键。
+- 实机验证（dspqsnew，2 台枢纽：18958 品质 0 点、19209 品质 4 点）：`[inc] 枢纽 19209 品质 4 点 → 槽位速度 10000 → 11000（×1.1）`；`[inc] 槽位 N 升品命中：输入等级 4 → 产物等级 5`（3 分钟内 30 次）；产物格 `1205` 11 件 46 点 = **4.18 点/件**（10% 升品，样本小），品质 0 的枢纽产物保持 4.00 点/件。
+
 ## 0.2.0 — 2026-11-01
 
 **仓库化改造（发布）**：枢纽从「制造台类型」改为「仓库类型」（模型/UI 外观不变）：内建 60 格原生仓库 + 8 个脱离实体的配方槽 + 格子分配器 + 分拣器 needs 广告 + 点击接管界面 + 存档 v3 + 可选多层堆叠。旧总线的取放料逻辑（`bus[]`）、接口位、`UpdateNeeds` 重逻辑已删除；`busItems/busCounts` 仅保留用于读 v2 存档迁移，`InterfacePoolId` 等为恒 -1 的历史残留字段，不再参与逻辑。
