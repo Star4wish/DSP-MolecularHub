@@ -1,44 +1,32 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
 using System.Text;
-using HarmonyLib;
+using DSPCore;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace DSPMolecularHub
 {
-	internal sealed class HubWindow : MonoBehaviour
+	/// <summary>
+	/// 分子装配枢纽窗口（DSPCore 通用 UI 版）。
+	/// 窗口壳、标题栏、关闭按钮、定位、控件创建全部交给 DSPCore UiWindow / UiPageLayout / GridDsl；
+	/// 本类只保留枢纽业务数据刷新、配方选择/清空、右键只读镜像与原生仓库联动。
+	/// </summary>
+	internal sealed class HubWindow : UiWindow
 	{
-		private const float CellW = 96f;
+		private const int SlotCount = 8;
 
-		private const float CellH = 96f;
+		private const float CardHeight = 126f;
 
-		private const float CellGap = 8f;
+		private const float RootTopInset = 54f;
+
+		private const float RootSideInset = 20f;
+
+		private const float RootBottomInset = 14f;
 
 		public static HubWindow Instance;
 
 		public static bool DebugEnabled;
-
-		private RectTransform root;
-
-		private Text titleText;
-
-		private Text powerText;
-
-		private Text stateText;
-
-		private Text busText;
-
-		private readonly Image[] slotIcons = new Image[8];
-
-		private readonly Image[] slotFrames = new Image[8];
-
-		private readonly Image[] slotProgress = new Image[8];
-
-		private readonly Text[] slotLabels = new Text[8];
-
-		private readonly Image[] slotSelect = new Image[8];
 
 		private PlanetFactory factory;
 
@@ -48,11 +36,59 @@ namespace DSPMolecularHub
 
 		private int selectedSlot = -1;
 
-		private Font font;
+		private readonly UiImageButton[] _slotIcons = new UiImageButton[SlotCount];
 
-		private bool built;
+		private readonly Text[] _slotTitles = new Text[SlotCount];
 
-		public static Vector2 SavedPanelPos = new Vector2(-40f, 0f);
+		private readonly Text[] _slotSubtitles = new Text[SlotCount];
+
+		private readonly UiProgressBar[] _slotBars = new UiProgressBar[SlotCount];
+
+		private readonly UiFlatButton[] _slotClearButtons = new UiFlatButton[SlotCount];
+
+		private readonly RectTransform[] _slotCards = new RectTransform[SlotCount];
+
+		private readonly int[] _slotShownRecipe = new int[SlotCount];
+
+		private readonly int[] _slotCardState = new int[SlotCount];
+
+		private readonly UiImageButton[] _matIcons = new UiImageButton[SlotCount];
+
+		private readonly Text[] _matCounts = new Text[SlotCount];
+
+		private readonly Text[] _matTags = new Text[SlotCount];
+
+		private readonly RectTransform[] _matCards = new RectTransform[SlotCount];
+
+		private readonly int[] _matShownItem = new int[SlotCount];
+
+		private readonly int[] _matCardState = new int[SlotCount];
+
+		private readonly UiImageButton[] _prodIcons = new UiImageButton[SlotCount];
+
+		private readonly Text[] _prodCounts = new Text[SlotCount];
+
+		private readonly RectTransform[] _prodCards = new RectTransform[SlotCount];
+
+		private readonly int[] _prodShownItem = new int[SlotCount];
+
+		private readonly int[] _prodCardState = new int[SlotCount];
+
+		private readonly int[] _prodItems = new int[SlotCount];
+
+		private readonly int[] _prodCountVals = new int[SlotCount];
+
+		private readonly int[] _matItems = new int[SlotCount];
+
+		private readonly int[] _uiTempUnadvertised = new int[16];
+
+		private readonly float[] _clearBtnLast = new float[SlotCount];
+
+		private Text _powerText;
+
+		private Text _inputHintText;
+
+		private StringBuilder _hintBuilder;
 
 		private static bool vanillaWinPosSaved;
 
@@ -60,41 +96,14 @@ namespace DSPMolecularHub
 
 		private const float VanillaWinYOffset = 140f;
 
-		private readonly Image[] matIcons = new Image[8];
-
-		private readonly Text[] matCounts = new Text[8];
-
-		private readonly Image[] matFrames = new Image[8];
-
-		private readonly Text[] matTags = new Text[8];
-
-		private readonly Image[] prodIcons = new Image[8];
-
-		private readonly Text[] prodCounts = new Text[8];
-
-		private readonly Image[] prodFrames = new Image[8];
-
-		private readonly int[] prodItems = new int[8];
-
-		private readonly int[] prodCountVals = new int[8];
-
-		private readonly int[] matItems = new int[8];
-
-		private Text inputHintText;
-
-		private readonly int[] uiTempUnadvertised = new int[16];
-
-		private int vanillaSlot = -1;
-
 		// P4 只读镜像：右键打开原版制造台窗口时，临时把"脱离实体"的槽位组件伪装成挂在枢纽实体上
 		// （assemblerPool[slot].entityId = 枢纽实体、entityPool[枢纽].assemblerId = 槽位），
-		// 让原版窗口能读到合法实体与名称；关窗时EndSlotMirror()把两个字段和配方一起还原。
+		// 让原版窗口能读到合法实体与名称；关窗时 EndSlotMirror() 把两个字段和配方一起还原。
 		private static int mirrorSlotIndex = -1;
 
-		// 「仓库」按钮打开原版仓库窗会 shut 掉自绘窗；记下实体，原版仓库窗关闭时自动把枢纽窗开回来。
 		private static int reopenAfterStorageEntity;
 
-		/// <summary>0.2.0 实机回归（用户要求）：原版仓库窗开着时枢纽窗一直保持开启，不跟着关。</summary>
+		/// <summary>原版仓库窗开着时枢纽窗一直保持开启，不跟着关。</summary>
 		private static int keepOpenWithStorageEntity;
 
 		private static int mirrorPoolId = -1;
@@ -105,73 +114,68 @@ namespace DSPMolecularHub
 
 		private static ERecipeType mirrorSavedRecipeType;
 
-		internal static bool IsSlotMirrorActive
+		private static readonly float[] rateStamp = new float[SlotCount];
+
+		private static readonly int[] rateCycle = new int[SlotCount];
+
+		private static readonly float[] ratePerMin = new float[SlotCount];
+
+		private static readonly int[] rateLastRecipe = new int[SlotCount];
+
+		private static readonly Color ToneTitle = UiTextStyle.ResolveColor(UiTextTone.Title);
+
+		private static readonly Color ToneBody = UiTextStyle.ResolveColor(UiTextTone.Body);
+
+		private static readonly Color ToneMuted = UiTextStyle.ResolveColor(UiTextTone.Muted);
+
+		private static readonly Color ToneAccent = UiTextStyle.ResolveColor(UiTextTone.Accent);
+
+		private static readonly Color TonePositive = UiTextStyle.ResolveColor(UiTextTone.Positive);
+
+		private static readonly Color ToneWarning = UiTextStyle.ResolveColor(UiTextTone.Warning);
+
+		private static readonly Color ToneGold = UiTextStyle.ResolveColor(UiTextTone.Gold);
+
+		private StringBuilder _dbgSb;
+
+		private float _dbgNext;
+
+		internal static bool IsSlotMirrorActive => mirrorSlotIndex >= 0;
+
+		public bool IsOpen => active && gameObject.activeSelf;
+
+		internal static bool ShouldKeepOpenWithStorage => keepOpenWithStorageEntity > 0;
+
+		/// <summary>原版仓库窗开着期间保持枢纽窗常驻；其它功能窗口仍按原版 ShutAllFunctionWindow 一起关闭。</summary>
+		public override bool IsWindowFunctional()
 		{
-			get
-			{
-				return mirrorSlotIndex >= 0;
-			}
+			return keepOpenWithStorageEntity <= 0;
 		}
 
-
-
-		private readonly float[] clearBtnLast = new float[8];
-
-		private RectTransform detailPanel;
-
-		private Text detailText;
-
-		private int detailSlot = -1;
-
-		private static readonly float[] rateStamp = new float[8];
-
-		private static readonly int[] rateCycle = new int[8];
-
-		private static readonly float[] ratePerMin = new float[8];
-
-		private static readonly int[] rateLastRecipe = new int[8];
-
-		private readonly List<int> wantedCache = new List<int>(32);
-
-		private StringBuilder dbgSb;
-
-		private float dbgNext;
-
-		public bool IsOpen
-		{
-			get
-			{
-				if (root != null)
-				{
-					return root.gameObject.activeSelf;
-				}
-				return false;
-			}
-		}
-
+		/// <summary>懒创建：只在游戏内真正需要窗口时调用（不能在插件 Awake / 模板尚未就绪时调用）。</summary>
 		public static void EnsureCreated()
 		{
-			if (!(Instance != null))
+			if (Instance != null && !Instance.destroyed)
 			{
-				if (UIRoot.instance == null)
-				{
-					Plugin.Log.LogWarning("创建枢纽窗口：UIRoot.instance 还是 null，稍后重试。");
-					return;
-				}
-				if (UIRoot.instance.uiGame == null)
-				{
-					Plugin.Log.LogWarning("创建枢纽窗口：UI 系统还没就绪，稍后重试。");
-					return;
-				}
-				GameObject gameObject = new GameObject("molecularhub-window");
-				gameObject.transform.SetParent(null, worldPositionStays: false);
-				gameObject.transform.localScale = Vector3.one;
-				gameObject.transform.localPosition = Vector3.zero;
-				UnityEngine.Object.DontDestroyOnLoad(gameObject);
-				Instance = gameObject.AddComponent<HubWindow>();
-				Instance.Build();
-				Plugin.Log.LogDebug("枢纽窗口已创建为场景根画布（不依赖游戏 UI 层级，可见性自己管）。");
+				return;
 			}
+			if (UIRoot.instance == null)
+			{
+				Plugin.Log.LogWarning("创建枢纽窗口：UIRoot.instance 还是 null，稍后重试。");
+				return;
+			}
+			if (UIRoot.instance.uiGame == null)
+			{
+				Plugin.Log.LogWarning("创建枢纽窗口：UI 系统还没就绪，稍后重试。");
+				return;
+			}
+			Instance = UiWindowManager.CreateWindow<HubWindow>("molecularhub-window", "分子装配枢纽");
+			if (Instance == null)
+			{
+				Plugin.Log.LogError("创建枢纽窗口失败：DSPCore UiWindowManager.CreateWindow 返回 null。");
+				return;
+			}
+			Plugin.Log.LogDebug("枢纽窗口已由 DSPCore UiWindow 创建。");
 		}
 
 		public static void OpenFor(int newEntityId)
@@ -179,12 +183,10 @@ namespace DSPMolecularHub
 			EnsureCreated();
 			if (Instance == null)
 			{
-				Plugin.Log.LogError("打开枢纽窗口失败：窗口对象创建失败（看上面几条 Warning 定位是哪一步）。");
+				Plugin.Log.LogError("打开枢纽窗口失败：窗口对象创建失败。");
+				return;
 			}
-			else
-			{
-				Instance.Open(newEntityId);
-			}
+			Instance.OpenForEntity(newEntityId);
 		}
 
 		public static void CloseCurrent()
@@ -201,10 +203,6 @@ namespace DSPMolecularHub
 			keepOpenWithStorageEntity = 0;
 		}
 
-		/// <summary>仓库界面开着期间（用户要求：开仓库时枢纽 UI 要一直保持开启），原版关窗钩子不能把枢纽窗带走。</summary>
-		internal static bool ShouldKeepOpenWithStorage => keepOpenWithStorageEntity > 0;
-
-		/// <summary>原版仓库窗还开着时，若枢纽窗被原版 ShutAllFunctionWindow 连带关掉，就在下一帧补开回来。</summary>
 		private static void EnsureHubOpenWithStorage()
 		{
 			if (keepOpenWithStorageEntity <= 0)
@@ -237,7 +235,7 @@ namespace DSPMolecularHub
 			}
 		}
 
-		/// <summary>原版仓库窗关闭后，把点「仓库」按钮之前开着的枢纽窗自动开回来（保持操作连续性）。</summary>
+		/// <summary>原版仓库窗关闭后，把之前打开着的枢纽窗恢复（保持操作连续性）。</summary>
 		internal static void OnVanillaStorageClosed()
 		{
 			keepOpenWithStorageEntity = 0;
@@ -267,8 +265,8 @@ namespace DSPMolecularHub
 			}
 		}
 
-		/// <summary>P4：打开原版 60 格仓库窗口（复用 UIStorageWindow；复刻原版打开顺序，避免 UI 状态不一致）。</summary>
-		/// <param name="rememberReopen">true=用户点「仓库」按钮，关掉仓库窗后自动把枢纽窗开回来；自检等内部调用传 false，避免读档时自己弹窗。</param>
+		/// <summary>打开原版 60 格仓库窗口（复用 UIStorageWindow；复刻原版打开顺序，避免 UI 状态不一致）。</summary>
+		/// <param name="rememberReopen">true=用户点「仓库」按钮，仓库窗开着期间枢纽窗常驻；自检等内部调用传 false。</param>
 		public void OpenVanillaStorage(bool rememberReopen = false)
 		{
 			try
@@ -282,8 +280,7 @@ namespace DSPMolecularHub
 				{
 					return;
 				}
-				// 0.2.0 实机回归（用户要求）：开仓库前按当前配方重设「自动化输入限制」，
-				// 避免用户手动拖过滑块/读档后 UI 显示的允许格数与分配表不一致。
+				// 开仓库前按当前配方重设「自动化输入限制」，避免用户手动拖过滑块/读档后 UI 显示与分配表不一致。
 				HubComponent hubComponent = HubRegistry.FindByEntity(factory, entityId);
 				if (hubComponent != null)
 				{
@@ -309,97 +306,11 @@ namespace DSPMolecularHub
 		}
 
 		public static void Tick()
-
-
 		{
-			if (Instance != null && Instance.IsOpen)
-			{
-				Instance.UpdateUI();
-			}
 			EnsureHubOpenWithStorage();
 		}
 
-		private void Open(int newEntityId)
-		{
-			reopenAfterStorageEntity = 0;
-			if (GameMain.localPlanet == null || GameMain.localPlanet.factory == null || (IsOpen && entityId == newEntityId && hub != null))
-			{
-				return;
-			}
-			factory = GameMain.localPlanet.factory;
-			entityId = newEntityId;
-			hub = GetHub(factory, entityId);
-			if (hub == null)
-			{
-				Plugin.Log.LogError($"打开枢纽窗口失败：实体 {newEntityId} 拿不到 HubComponent。");
-				Close();
-				return;
-			}
-			transform.SetAsLastSibling();
-			if (!root.gameObject.activeSelf)
-			{
-				root.gameObject.SetActive(value: true);
-			}
-			Patches.HookFastTransfer(attach: true);
-			if (GameMain.mainPlayer != null)
-			{
-				GameMain.mainPlayer.SetHandItems(0, 0);
-			}
-			if (UIRecipePicker.isOpened)
-			{
-				UIRecipePicker.Close();
-			}
-			selectedSlot = -1;
-			UpdateUI();
-			Plugin.Log.LogDebug(string.Format("已打开分子装配枢纽窗口（实体 {0}，槽位 {1} 个）| 父链 lossyScale {2:0.####} | canvas rect {3}x{4} | screen {5}x{6} | activeInHierarchy {7}", newEntityId, 8, transform.lossyScale.x, (root != null) ? ((int)root.rect.width) : (-1), (root != null) ? ((int)root.rect.height) : (-1), Screen.width, Screen.height, (root != null) ? root.gameObject.activeInHierarchy.ToString() : "null"));
-		}
-
-		public void Close()
-		{
-			int num = entityId;
-			Patches.HookFastTransfer(attach: false);
-			EndSlotMirror();
-			CloseMirrorVanillaWindow();
-			vanillaSlot = -1;
-			// 用户要求（0.2.0 实机回归）：点枢纽右上角 X 时，连带把原版仓库窗一起关掉。
-			keepOpenWithStorageEntity = 0;
-			reopenAfterStorageEntity = 0;
-			try
-			{
-				UIStorageWindow storageWindow = ((UIRoot.instance != null && UIRoot.instance.uiGame != null) ? UIRoot.instance.uiGame.storageWindow : null);
-				if (storageWindow != null && storageWindow.active)
-				{
-					UIRoot.instance.uiGame.ShutStorageWindow();
-					Plugin.Log.LogDebug("[ui] 枢纽窗口关闭 → 连带关闭原版仓库窗口");
-				}
-			}
-			catch (Exception ex2)
-			{
-				Plugin.Log.LogWarning("[ui] 关闭原版仓库窗失败：" + ex2.Message);
-			}
-			if (root != null && root.gameObject.activeSelf)
-			{
-				root.gameObject.SetActive(value: false);
-			}
-			hub = null;
-			factory = null;
-			entityId = 0;
-			selectedSlot = -1;
-			try
-			{
-				PlayerAction_Inspect playerAction_Inspect = ((GameMain.mainPlayer != null && GameMain.mainPlayer.controller != null) ? GameMain.mainPlayer.controller.actionInspect : null);
-				if (num > 0 && playerAction_Inspect != null && playerAction_Inspect.inspectId == num && playerAction_Inspect.inspectType == EObjectType.None)
-				{
-					playerAction_Inspect.InspectNothing();
-				}
-			}
-			catch (Exception ex)
-			{
-				Plugin.Log.LogDebug("[hubwindow] 清除查看焦点失败：" + ex.Message);
-			}
-		}
-
-		public static void RestoreVanillaWindowPos()
+		internal static void RestoreVanillaWindowPos()
 		{
 			if (!vanillaWinPosSaved)
 			{
@@ -425,47 +336,6 @@ namespace DSPMolecularHub
 			return HubRegistry.FindByEntity(pf, eid);
 		}
 
-		private void Build()
-		{
-			if (built)
-			{
-				return;
-			}
-			built = true;
-			font = FindGameFont();
-			Canvas canvas = gameObject.GetComponent<Canvas>();
-			if (canvas == null)
-			{
-				canvas = gameObject.AddComponent<Canvas>();
-			}
-			canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-			canvas.overrideSorting = true;
-			canvas.sortingOrder = 30000;
-			CanvasScaler canvasScaler = gameObject.GetComponent<CanvasScaler>();
-			if (canvasScaler == null)
-			{
-				canvasScaler = gameObject.AddComponent<CanvasScaler>();
-			}
-			canvasScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-			canvasScaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-			canvasScaler.matchWidthOrHeight = 0.5f;
-			canvasScaler.referenceResolution = new Vector2(1920f, 1080f);
-			if (gameObject.GetComponent<GraphicRaycaster>() == null)
-			{
-				gameObject.AddComponent<GraphicRaycaster>();
-			}
-			root = gameObject.GetComponent<RectTransform>();
-			root.localScale = Vector3.one;
-			BuildPanel();
-			try
-			{
-				_ = Instance != null;
-			}
-			catch
-			{
-			}
-		}
-
 		public void LogSlotIds(HubComponent h)
 		{
 			try
@@ -474,7 +344,7 @@ namespace DSPMolecularHub
 				{
 					StringBuilder stringBuilder = new StringBuilder(160);
 					stringBuilder.Append("槽位 assemblerPool id：");
-					for (int i = 0; i < 8; i++)
+					for (int i = 0; i < SlotCount; i++)
 					{
 						stringBuilder.AppendFormat("[{0}]={1} ", i, h.GetSlotPoolId(i));
 					}
@@ -488,432 +358,365 @@ namespace DSPMolecularHub
 			}
 		}
 
-		private void BuildPanel()
+		private void OpenForEntity(int newEntityId)
 		{
-			GameObject gameObject = MakeNode("panel", root, Vector2.zero, new Vector2(0.5f, 0.5f));
-			RectTransform component = gameObject.GetComponent<RectTransform>();
-			component.pivot = new Vector2(0.5f, 0.5f);
-			component.sizeDelta = new Vector2(620f, 660f);
-			component.anchoredPosition = SavedPanelPos;
-			gameObject.AddComponent<Image>().color = new Color(0.06f, 0.13f, 0.12f, 0.94f);
-			GameObject gameObject2 = MakeNode("bar", component, Vector2.zero, new Vector2(0.5f, 1f));
-			RectTransform component2 = gameObject2.GetComponent<RectTransform>();
-			component2.pivot = new Vector2(0.5f, 1f);
-			component2.sizeDelta = new Vector2(620f, 44f);
-			component2.anchoredPosition = Vector2.zero;
-			gameObject2.AddComponent<Image>().color = new Color(HubConst.TintTeal.r * 0.5f, HubConst.TintTeal.g * 0.5f, HubConst.TintTeal.b * 0.5f, 0.95f);
-			titleText = MakeText("title", component2, "分子装配枢纽", 20, TextAnchor.MiddleLeft, new Vector2(142f, 0f), new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
-			titleText.rectTransform.sizeDelta = new Vector2(280f, 44f);
-			powerText = MakeText("power", component2, "", 15, TextAnchor.MiddleRight, new Vector2(-122f, 0f), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f));
-			powerText.rectTransform.sizeDelta = new Vector2(240f, 44f);
-			powerText.color = HubConst.TintGold;
-			Color color = new Color(0.55f, 0.16f, 0.16f, 0.95f);
-			GameObject gameObject3 = MakeNode("close", component2, new Vector2(-24f, 0f), new Vector2(1f, 0.5f));
-			RectTransform component3 = gameObject3.GetComponent<RectTransform>();
-			component3.pivot = new Vector2(0.5f, 0.5f);
-			component3.sizeDelta = new Vector2(34f, 34f);
-			Image image = gameObject3.AddComponent<Image>();
-			image.color = color;
-			GameObject gameObject4 = MakeNode("closeHover", gameObject3.transform, Vector2.zero, new Vector2(0.5f, 0.5f));
-			RectTransform component4 = gameObject4.GetComponent<RectTransform>();
-			component4.pivot = new Vector2(0.5f, 0.5f);
-			component4.sizeDelta = new Vector2(34f, 34f);
-			Image image2 = gameObject4.AddComponent<Image>();
-			image2.color = new Color(1f, 1f, 1f, 0f);
-			image2.raycastTarget = false;
-			UIButton uIButton = gameObject3.AddComponent<UIButton>();
-			uIButton.transitions = new UIButton.Transition[1];
-			uIButton.transitions[0] = new UIButton.Transition
+			reopenAfterStorageEntity = 0;
+			if (GameMain.localPlanet == null || GameMain.localPlanet.factory == null || (IsOpen && entityId == newEntityId && hub != null))
 			{
-				target = image2,
-				normalColor = new Color(1f, 1f, 1f, 0f),
-				mouseoverColor = new Color(1f, 0.35f, 0.35f, 0.55f),
-				pressedColor = new Color(1f, 1f, 1f, 0.85f)
-			};
-			Button button = gameObject3.AddComponent<Button>();
-			button.targetGraphic = image;
-			uIButton.button = button;
-			uIButton.tips = default;
-			uIButton.onClick += (int _) =>
+				return;
+			}
+			factory = GameMain.localPlanet.factory;
+			entityId = newEntityId;
+			hub = GetHub(factory, entityId);
+			if (hub == null)
+			{
+				Plugin.Log.LogError($"打开枢纽窗口失败：实体 {newEntityId} 拿不到 HubComponent。");
+				Close();
+				return;
+			}
+			transform.SetAsLastSibling();
+			Patches.HookFastTransfer(attach: true);
+			if (GameMain.mainPlayer != null)
+			{
+				GameMain.mainPlayer.SetHandItems(0, 0);
+			}
+			if (UIRecipePicker.isOpened)
+			{
+				UIRecipePicker.Close();
+			}
+			selectedSlot = -1;
+			if (!active)
+			{
+				Open();
+			}
+			else
+			{
+				UpdateUI();
+			}
+			if (!active)
+			{
+				Plugin.Log.LogWarning("枢纽窗口尚未完成 DSPCore 初始化（UiWindowManager.Initialized 为 false），Open 被忽略；请确认 UI 已就绪后再打开。");
+				return;
+			}
+			Plugin.Log.LogDebug($"已打开分子装配枢纽窗口（实体 {newEntityId}，槽位 {SlotCount} 个，DSPCore UiWindow 尺寸 {GetComponent<RectTransform>().sizeDelta.x:0}×{GetComponent<RectTransform>().sizeDelta.y:0}）");
+		}
+
+		public override void _OnCreate()
+		{
+			base._OnCreate();
+			for (int i = 0; i < SlotCount; i++)
+			{
+				_slotShownRecipe[i] = -1;
+				_slotCardState[i] = -1;
+				_matShownItem[i] = -1;
+				_matCardState[i] = -1;
+				_prodShownItem[i] = -1;
+				_prodCardState[i] = -1;
+			}
+			_hintBuilder = new StringBuilder(256);
+
+			RectTransform root = GetComponent<RectTransform>();
+			root.sizeDelta = new Vector2(WindowWidth, WindowHeight);
+
+			LayoutGrid layout = GridDsl.Grid(
+				rows: new[] { GridDsl.Px(40f), GridDsl.Fr(1f), GridDsl.Px(CardHeight), GridDsl.Px(CardHeight), GridDsl.Px(34f) },
+				cols: new[] { GridDsl.Fr(1f) },
+				rowGap: 10f,
+				margin: GridDsl.Inset(RootSideInset, RootTopInset, RootSideInset, RootBottomInset),
+				objectName: "molecularhub-root-layout",
+				children: new[]
+				{
+					BuildTopBar(),
+					BuildSlotsCard(),
+					BuildMaterialsCard(),
+					BuildProductsCard(),
+					GridDsl.FooterCard(row: 4, col: 0, objectName: "hub-footer", children: new[]
+					{
+						GridDsl.TextNode("左键选择配方 · 右键查看原版制造台 · 「仓库」打开原版 60 格仓库 · 取放物品在仓库界面完成",
+							UiTextTone.Muted, 13, TextAnchor.MiddleLeft, false, UiTextMaterialMode.Default, null,
+							row: 0, col: 0, objectName: "hub-footer-text")
+					})
+				});
+			GridDsl.BuildLayout(this, root, layout);
+		}
+
+		public override void _OnOpen()
+		{
+			base._OnOpen();
+			UpdateUI();
+		}
+
+		public override void _OnUpdate()
+		{
+			UpdateUI();
+			if (IsOpen && Input.GetKeyDown(KeyCode.Escape))
 			{
 				Close();
-			};
-			Text text = MakeText("closeLabel", gameObject3.transform, "X", 18, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
-			text.rectTransform.sizeDelta = new Vector2(34f, 34f);
-			text.color = Color.white;
-			GameObject gameObject5 = MakeNode("clear", component2, new Vector2(-72f, 0f), new Vector2(1f, 0.5f));
-			RectTransform component5 = gameObject5.GetComponent<RectTransform>();
-			component5.pivot = new Vector2(0.5f, 0.5f);
-			component5.sizeDelta = new Vector2(64f, 26f);
-			Image image3 = gameObject5.AddComponent<Image>();
-			image3.color = new Color(0.22f, 0.2f, 0.12f, 0.95f);
-			GameObject gameObject6 = MakeNode("clearHover", gameObject5.transform, Vector2.zero, new Vector2(0.5f, 0.5f));
-			RectTransform component6 = gameObject6.GetComponent<RectTransform>();
-			component6.pivot = new Vector2(0.5f, 0.5f);
-			component6.sizeDelta = new Vector2(64f, 26f);
-			Image image4 = gameObject6.AddComponent<Image>();
-			image4.color = new Color(1f, 1f, 1f, 0f);
-			image4.raycastTarget = false;
-			UIButton uIButton2 = gameObject5.AddComponent<UIButton>();
-			uIButton2.transitions = new UIButton.Transition[1];
-			uIButton2.transitions[0] = new UIButton.Transition
-			{
-				target = image4,
-				normalColor = new Color(1f, 1f, 1f, 0f),
-				mouseoverColor = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0.35f),
-				pressedColor = new Color(1f, 1f, 1f, 0.7f)
-			};
-			Button button2 = gameObject5.AddComponent<Button>();
-			button2.targetGraphic = image3;
-			uIButton2.button = button2;
-			uIButton2.tips = default;
-			uIButton2.onClick += (int _) =>
-			{
-				ClearRecipes();
-			};
-			Text text2 = MakeText("clearLabel", gameObject5.transform, "清空", 13, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
-			text2.rectTransform.sizeDelta = new Vector2(64f, 26f);
-			text2.color = Color.white;
-			GameObject storageBtn = MakeNode("storage", component2, new Vector2(-144f, 0f), new Vector2(1f, 0.5f));
-			RectTransform storageRt = storageBtn.GetComponent<RectTransform>();
-			storageRt.pivot = new Vector2(0.5f, 0.5f);
-			storageRt.sizeDelta = new Vector2(64f, 26f);
-			Image storageImg = storageBtn.AddComponent<Image>();
-			storageImg.color = new Color(0.12f, 0.3f, 0.28f, 0.95f);
-			GameObject storageHover = MakeNode("storageHover", storageBtn.transform, Vector2.zero, new Vector2(0.5f, 0.5f));
-			RectTransform storageHoverRt = storageHover.GetComponent<RectTransform>();
-			storageHoverRt.pivot = new Vector2(0.5f, 0.5f);
-			storageHoverRt.sizeDelta = new Vector2(64f, 26f);
-			Image storageHoverImg = storageHover.AddComponent<Image>();
-			storageHoverImg.color = new Color(1f, 1f, 1f, 0f);
-			storageHoverImg.raycastTarget = false;
-			UIButton storageButton = storageBtn.AddComponent<UIButton>();
-			storageButton.transitions = new UIButton.Transition[1];
-			storageButton.transitions[0] = new UIButton.Transition
-			{
-				target = storageHoverImg,
-				normalColor = new Color(1f, 1f, 1f, 0f),
-				mouseoverColor = new Color(HubConst.TintTeal.r, HubConst.TintTeal.g, HubConst.TintTeal.b, 0.35f),
-				pressedColor = new Color(1f, 1f, 1f, 0.7f)
-			};
-			Button storageButtonComp = storageBtn.AddComponent<Button>();
-			storageButtonComp.targetGraphic = storageImg;
-			storageButton.button = storageButtonComp;
-			storageButton.tips = default;
-			storageButton.onClick += (int _) =>
-			{
-				OpenVanillaStorage(true);
-			};
-			Text storageLabel = MakeText("storageLabel", storageBtn.transform, "仓库", 13, TextAnchor.MiddleCenter, Vector2.zero, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
-			storageLabel.rectTransform.sizeDelta = new Vector2(64f, 26f);
-			storageLabel.color = Color.white;
-			WindowDrag windowDrag = gameObject2.AddComponent<WindowDrag>();
-			windowDrag.target = component;
-			windowDrag.canvas = base.gameObject.GetComponent<Canvas>();
-			RectTransform component7 = MakeNode("grid", component, Vector2.zero, new Vector2(0.5f, 1f)).GetComponent<RectTransform>();
-			component7.pivot = new Vector2(0.5f, 1f);
-			component7.sizeDelta = new Vector2(408f, 200f);
-			component7.anchoredPosition = new Vector2(0f, -52f);
-			for (int num = 0; num < 8; num++)
-			{
-				int num2 = num % 4;
-				int num3 = num / 4;
-				GameObject gameObject7 = MakeNode("slot" + num, component7, Vector2.zero, new Vector2(0f, 1f));
-				RectTransform component8 = gameObject7.GetComponent<RectTransform>();
-				component8.pivot = new Vector2(0f, 1f);
-				component8.sizeDelta = new Vector2(96f, 96f);
-				component8.anchoredPosition = new Vector2((float)num2 * 104f, (float)(-num3) * 104f);
-				Image image5 = gameObject7.AddComponent<Image>();
-				image5.color = new Color(0.1f, 0.22f, 0.2f, 0.95f);
-				slotFrames[num] = image5;
-				GameObject gameObject8 = MakeNode("icon", component8, Vector2.zero, new Vector2(0.5f, 0.5f));
-				RectTransform component9 = gameObject8.GetComponent<RectTransform>();
-				component9.pivot = new Vector2(0.5f, 0.5f);
-				component9.sizeDelta = new Vector2(64f, 64f);
-				Image image6 = gameObject8.AddComponent<Image>();
-				image6.preserveAspect = true;
-				image6.raycastTarget = false;
-				slotIcons[num] = image6;
-				GameObject gameObject9 = MakeNode("progress", component8, Vector2.zero, new Vector2(0.5f, 0f));
-				RectTransform component10 = gameObject9.GetComponent<RectTransform>();
-				component10.pivot = new Vector2(0.5f, 0.5f);
-				component10.sizeDelta = new Vector2(84f, 8f);
-				component10.anchoredPosition = new Vector2(0f, 12f);
-				Image image7 = gameObject9.AddComponent<Image>();
-				image7.color = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0.9f);
-				image7.type = Image.Type.Filled;
-				image7.fillMethod = Image.FillMethod.Horizontal;
-				image7.fillAmount = 0f;
-				image7.raycastTarget = false;
-				slotProgress[num] = image7;
-				Text text3 = MakeText("label", component8, "", 12, TextAnchor.LowerCenter, new Vector2(0f, 24f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-				text3.rectTransform.sizeDelta = new Vector2(90f, 18f);
-				slotLabels[num] = text3;
-				GameObject gameObject10 = MakeNode("select", component8, Vector2.zero, new Vector2(0.5f, 0.5f));
-				RectTransform component11 = gameObject10.GetComponent<RectTransform>();
-				component11.pivot = new Vector2(0.5f, 0.5f);
-				component11.sizeDelta = new Vector2(92f, 92f);
-				Image image8 = gameObject10.AddComponent<Image>();
-				image8.color = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0.2f);
-				image8.raycastTarget = false;
-				gameObject10.SetActive(value: false);
-				slotSelect[num] = image8;
-				int captured = num;
-				UIButton uIButton3 = gameObject7.AddComponent<UIButton>();
-				GameObject gameObject11 = MakeNode("hover", component8, Vector2.zero, new Vector2(0.5f, 0.5f));
-				RectTransform component12 = gameObject11.GetComponent<RectTransform>();
-				component12.pivot = new Vector2(0.5f, 0.5f);
-				component12.sizeDelta = new Vector2(94f, 94f);
-				Image image9 = gameObject11.AddComponent<Image>();
-				image9.color = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0f);
-				image9.raycastTarget = false;
-				uIButton3.transitions = new UIButton.Transition[1];
-				uIButton3.transitions[0] = new UIButton.Transition
-				{
-					target = image9,
-					normalColor = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0f),
-					mouseoverColor = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0.18f),
-					pressedColor = new Color(HubConst.TintGold.r, HubConst.TintGold.g, HubConst.TintGold.b, 0.4f)
-				};
-				uIButton3.button = gameObject7.GetComponent<Button>();
-				if (uIButton3.button == null)
-				{
-					uIButton3.button = gameObject7.AddComponent<Button>();
-				}
-				uIButton3.button.targetGraphic = image5;
-				uIButton3.tips = default;
-				uIButton3.onClick += (int _) =>
-				{
-					OnSlotClick(captured);
-				};
-				GameObject gameObject12 = MakeNode("clearX", component8, new Vector2(-3f, -3f), new Vector2(1f, 1f));
-				RectTransform component13 = gameObject12.GetComponent<RectTransform>();
-				component13.pivot = new Vector2(1f, 1f);
-				component13.sizeDelta = new Vector2(22f, 22f);
-				Image image10 = gameObject12.AddComponent<Image>();
-				image10.color = new Color(0.04f, 0.04f, 0.05f, 0.92f);
-				GameObject gameObject13 = MakeNode("xHover", gameObject12.transform, Vector2.zero, new Vector2(0.5f, 0.5f));
-				RectTransform component14 = gameObject13.GetComponent<RectTransform>();
-				component14.pivot = new Vector2(0.5f, 0.5f);
-				component14.sizeDelta = new Vector2(22f, 22f);
-				Image image11 = gameObject13.AddComponent<Image>();
-				image11.color = new Color(1f, 1f, 1f, 0f);
-				image11.raycastTarget = false;
-				UIButton uIButton4 = gameObject12.AddComponent<UIButton>();
-				uIButton4.transitions = new UIButton.Transition[1];
-				uIButton4.transitions[0] = new UIButton.Transition
-				{
-					target = image11,
-					normalColor = new Color(1f, 1f, 1f, 0f),
-					mouseoverColor = new Color(1f, 0.3f, 0.3f, 0.55f),
-					pressedColor = new Color(1f, 1f, 1f, 0.85f)
-				};
-				Button button3 = gameObject12.AddComponent<Button>();
-				button3.targetGraphic = image10;
-				uIButton4.button = button3;
-				uIButton4.tips = default;
-				int xCaptured = num;
-				uIButton4.onClick += (int _) =>
-				{
-					OnSlotClear(xCaptured);
-				};
-				for (int num4 = 0; num4 < 2; num4++)
-				{
-					GameObject gameObject14 = MakeNode("xBar" + num4, gameObject12.transform, Vector2.zero, new Vector2(0.5f, 0.5f));
-					RectTransform component15 = gameObject14.GetComponent<RectTransform>();
-					component15.pivot = new Vector2(0.5f, 0.5f);
-					component15.anchoredPosition = Vector2.zero;
-					component15.sizeDelta = new Vector2(17f, 3f);
-					component15.localRotation = Quaternion.Euler(0f, 0f, (num4 == 0) ? 45f : (-45f));
-					Image image12 = gameObject14.AddComponent<Image>();
-					image12.color = new Color(1f, 0.3f, 0.3f, 1f);
-					image12.raycastTarget = false;
-				}
-				SlotRightClick slotRightClick = gameObject7.AddComponent<SlotRightClick>();
-				slotRightClick.slotIndex = num;
-				slotRightClick.onRightClick = OnSlotRightClick;
 			}
-			GameObject gameObject15 = MakeNode("matPanel", component, new Vector2(0f, -260f), new Vector2(0.5f, 1f));
-			RectTransform component16 = gameObject15.GetComponent<RectTransform>();
-			component16.pivot = new Vector2(0.5f, 1f);
-			component16.sizeDelta = new Vector2(580f, 124f);
-			gameObject15.AddComponent<Image>().color = new Color(0.04f, 0.09f, 0.09f, 0.9f);
-			Text text4 = MakeText("matTitle", component16, "原料", 12, TextAnchor.UpperLeft, new Vector2(10f, -4f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-			text4.rectTransform.pivot = new Vector2(0f, 1f);
-			text4.rectTransform.anchoredPosition = new Vector2(10f, -4f);
-			text4.rectTransform.sizeDelta = new Vector2(360f, 16f);
-			text4.color = new Color(0.75f, 0.85f, 0.83f);
-			busText = MakeText("busHint", component16, "左键收入背包", 12, TextAnchor.UpperRight, new Vector2(-10f, -4f), new Vector2(1f, 1f), new Vector2(1f, 1f));
-			busText.rectTransform.pivot = new Vector2(1f, 1f);
-			busText.rectTransform.anchoredPosition = new Vector2(-10f, -4f);
-			busText.rectTransform.sizeDelta = new Vector2(300f, 16f);
-			busText.color = new Color(0.75f, 0.85f, 0.83f);
-			Text text5 = MakeText("matRowLabel", component16, "原料槽位", 12, TextAnchor.MiddleCenter, new Vector2(4f, -24f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-			text5.rectTransform.pivot = new Vector2(0f, 1f);
-			text5.rectTransform.anchoredPosition = new Vector2(4f, -24f);
-			text5.rectTransform.sizeDelta = new Vector2(56f, 76f);
-			text5.color = new Color(0.75f, 0.85f, 0.83f);
-			text5.horizontalOverflow = HorizontalWrapMode.Wrap;
-			for (int num5 = 0; num5 < 8; num5++)
-			{
-				GameObject gameObject16 = MakeNode("mat" + num5, component16, new Vector2(64f + (float)num5 * 64f, -24f), new Vector2(0f, 1f));
-				RectTransform component17 = gameObject16.GetComponent<RectTransform>();
-				component17.pivot = new Vector2(0f, 1f);
-				component17.sizeDelta = new Vector2(58f, 76f);
-				Image image13 = gameObject16.AddComponent<Image>();
-				image13.color = new Color(0.12f, 0.24f, 0.22f, 0.95f);
-				matFrames[num5] = image13;
-				GameObject gameObject17 = MakeNode("icon", component17, new Vector2(0f, -4f), new Vector2(0.5f, 1f));
-				RectTransform component18 = gameObject17.GetComponent<RectTransform>();
-				component18.pivot = new Vector2(0.5f, 1f);
-				component18.sizeDelta = new Vector2(42f, 42f);
-				Image image14 = gameObject17.AddComponent<Image>();
-				image14.preserveAspect = true;
-				image14.raycastTarget = false;
-				matIcons[num5] = image14;
-				Text text6 = MakeText("cnt", component17, "", 12, TextAnchor.LowerCenter, new Vector2(0f, 2f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-				text6.rectTransform.sizeDelta = new Vector2(54f, 18f);
-				text6.color = Color.white;
-				matCounts[num5] = text6;
-				Text text7 = MakeText("tag", component17, "", 10, TextAnchor.UpperRight, new Vector2(-2f, -1f), new Vector2(1f, 1f), new Vector2(1f, 1f));
-				text7.rectTransform.pivot = new Vector2(1f, 1f);
-				text7.rectTransform.anchoredPosition = new Vector2(-2f, -1f);
-				text7.rectTransform.sizeDelta = new Vector2(18f, 14f);
-				text7.color = new Color(0.6f, 0.9f, 0.75f);
-				matTags[num5] = text7;
-			}
-			inputHintText = MakeText("inputHint", component16, "", 12, TextAnchor.LowerLeft, new Vector2(10f, 3f), new Vector2(0f, 0f), new Vector2(0f, 0f));
-			inputHintText.rectTransform.pivot = new Vector2(0f, 0f);
-			inputHintText.rectTransform.anchoredPosition = new Vector2(10f, 3f);
-			inputHintText.rectTransform.sizeDelta = new Vector2(560f, 16f);
-			inputHintText.color = new Color(0.62f, 0.75f, 0.72f);
-			inputHintText.horizontalOverflow = HorizontalWrapMode.Wrap;
-			GameObject gameObject18 = MakeNode("prodPanel", component, new Vector2(0f, -392f), new Vector2(0.5f, 1f));
-			RectTransform component19 = gameObject18.GetComponent<RectTransform>();
-			component19.pivot = new Vector2(0.5f, 1f);
-			component19.sizeDelta = new Vector2(580f, 124f);
-			gameObject18.AddComponent<Image>().color = new Color(0.04f, 0.09f, 0.09f, 0.9f);
-			Text text8 = MakeText("prodTitle", component19, "产物", 12, TextAnchor.UpperLeft, new Vector2(10f, -4f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-			text8.rectTransform.pivot = new Vector2(0f, 1f);
-			text8.rectTransform.anchoredPosition = new Vector2(10f, -4f);
-			text8.rectTransform.sizeDelta = new Vector2(400f, 16f);
-			text8.color = new Color(0.75f, 0.85f, 0.83f);
-			Text text9 = MakeText("prodHint", component19, "左键收入背包", 12, TextAnchor.UpperRight, new Vector2(-10f, -4f), new Vector2(1f, 1f), new Vector2(1f, 1f));
-			text9.rectTransform.pivot = new Vector2(1f, 1f);
-			text9.rectTransform.anchoredPosition = new Vector2(-10f, -4f);
-			text9.rectTransform.sizeDelta = new Vector2(200f, 16f);
-			text9.color = new Color(0.75f, 0.85f, 0.83f);
-			Text text10 = MakeText("prodRowLabel", component19, "产物槽位", 12, TextAnchor.MiddleCenter, new Vector2(4f, -24f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-			text10.rectTransform.pivot = new Vector2(0f, 1f);
-			text10.rectTransform.anchoredPosition = new Vector2(4f, -24f);
-			text10.rectTransform.sizeDelta = new Vector2(56f, 76f);
-			text10.color = new Color(0.75f, 0.85f, 0.83f);
-			text10.horizontalOverflow = HorizontalWrapMode.Wrap;
-			for (int num6 = 0; num6 < 8; num6++)
-			{
-				GameObject gameObject19 = MakeNode("prod" + num6, component19, new Vector2(64f + (float)num6 * 64f, -24f), new Vector2(0f, 1f));
-				RectTransform component20 = gameObject19.GetComponent<RectTransform>();
-				component20.pivot = new Vector2(0f, 1f);
-				component20.sizeDelta = new Vector2(58f, 76f);
-				Image image15 = gameObject19.AddComponent<Image>();
-				image15.color = new Color(0.1f, 0.2f, 0.19f, 0.9f);
-				prodFrames[num6] = image15;
-				GameObject gameObject20 = MakeNode("icon", component20, new Vector2(0f, -4f), new Vector2(0.5f, 1f));
-				RectTransform component21 = gameObject20.GetComponent<RectTransform>();
-				component21.pivot = new Vector2(0.5f, 1f);
-				component21.sizeDelta = new Vector2(42f, 42f);
-				Image image16 = gameObject20.AddComponent<Image>();
-				image16.preserveAspect = true;
-				image16.raycastTarget = false;
-				prodIcons[num6] = image16;
-				Text text11 = MakeText("cnt", component20, "", 12, TextAnchor.LowerCenter, new Vector2(0f, 2f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-				text11.rectTransform.sizeDelta = new Vector2(54f, 18f);
-				text11.color = Color.white;
-				prodCounts[num6] = text11;
-			}
-			stateText = MakeText("state", component, "", 16, TextAnchor.UpperLeft, new Vector2(12f, -524f), new Vector2(0f, 1f), new Vector2(0f, 1f));
-			stateText.rectTransform.pivot = new Vector2(0f, 1f);
-			stateText.rectTransform.anchoredPosition = new Vector2(12f, -524f);
-			stateText.rectTransform.sizeDelta = new Vector2(component.sizeDelta.x - 24f, 100f);
-			stateText.color = new Color(0.75f, 0.85f, 0.83f);
-			stateText.horizontalOverflow = HorizontalWrapMode.Wrap;
-			stateText.verticalOverflow = VerticalWrapMode.Overflow;
-			GameObject gameObject21 = MakeNode("detail", root, new Vector2(330f, 0f), new Vector2(0.5f, 0.5f));
-			detailPanel = gameObject21.GetComponent<RectTransform>();
-			detailPanel.pivot = new Vector2(0.5f, 0.5f);
-			detailPanel.sizeDelta = new Vector2(400f, 480f);
-			Image image17 = gameObject21.AddComponent<Image>();
-			image17.color = new Color(0.05f, 0.11f, 0.1f, 0.96f);
-			Button button6 = gameObject21.AddComponent<Button>();
-			button6.targetGraphic = image17;
-			button6.onClick.AddListener(() =>
-			{
-				ToggleDetail(-1);
-			});
-			detailText = MakeText("detailText", gameObject21.transform, "", 14, TextAnchor.UpperLeft, new Vector2(12f, -10f), new Vector2(0f, 1f), new Vector2(1f, 1f));
-			detailText.rectTransform.pivot = new Vector2(0.5f, 1f);
-			detailText.rectTransform.anchoredPosition = new Vector2(0f, -10f);
-			detailText.rectTransform.sizeDelta = new Vector2(-24f, 460f);
-			detailText.horizontalOverflow = HorizontalWrapMode.Wrap;
-			detailText.verticalOverflow = VerticalWrapMode.Overflow;
-			detailText.color = new Color(0.85f, 0.93f, 0.9f);
-			gameObject21.SetActive(value: false);
-			root.gameObject.SetActive(value: false);
 		}
 
-		private GameObject MakeNode(string name, Transform parent, Vector2 pos, Vector2 anchor)
+		public override void _OnClose()
 		{
-			GameObject gameObject = new GameObject(name);
-			gameObject.transform.SetParent(parent, worldPositionStays: false);
-			RectTransform rectTransform = gameObject.AddComponent<RectTransform>();
-			rectTransform.anchorMin = anchor;
-			rectTransform.anchorMax = anchor;
-			rectTransform.pivot = anchor;
-			rectTransform.anchoredPosition = pos;
-			rectTransform.localScale = Vector3.one;
-			return gameObject;
-		}
-
-		private Text MakeText(string name, Transform parent, string value, int size, TextAnchor anchor, Vector2 pos, Vector2 anchorMin, Vector2 anchorMax)
-		{
-			GameObject gameObject = new GameObject(name);
-			gameObject.transform.SetParent(parent, worldPositionStays: false);
-			RectTransform rectTransform = gameObject.AddComponent<RectTransform>();
-			rectTransform.anchorMin = anchorMin;
-			rectTransform.anchorMax = anchorMax;
-			rectTransform.pivot = new Vector2(0.5f, 0.5f);
-			rectTransform.anchoredPosition = pos;
-			Text text = gameObject.AddComponent<Text>();
-			text.text = value;
-			text.fontSize = size;
-			text.alignment = anchor;
-			text.color = Color.white;
-			if (font != null)
-			{
-				text.font = font;
-			}
-			text.raycastTarget = false;
-			return text;
-		}
-
-		private static Font FindGameFont()
-		{
+			int closingEntityId = entityId;
+			Patches.HookFastTransfer(attach: false);
+			EndSlotMirror();
+			CloseMirrorVanillaWindow();
+			// 点枢纽窗口 X 时，连带把原版仓库窗一起关掉。
+			keepOpenWithStorageEntity = 0;
+			reopenAfterStorageEntity = 0;
 			try
 			{
-				Text[] array = Resources.FindObjectsOfTypeAll<Text>();
-				for (int i = 0; i < array.Length; i++)
+				UIStorageWindow storageWindow = ((UIRoot.instance != null && UIRoot.instance.uiGame != null) ? UIRoot.instance.uiGame.storageWindow : null);
+				if (storageWindow != null && storageWindow.active)
 				{
-					if (array[i] != null && array[i].font != null)
-					{
-						return array[i].font;
-					}
+					UIRoot.instance.uiGame.ShutStorageWindow();
+					Plugin.Log.LogDebug("[ui] 枢纽窗口关闭 → 连带关闭原版仓库窗口");
 				}
 			}
-			catch
+			catch (Exception ex2)
 			{
+				Plugin.Log.LogWarning("[ui] 关闭原版仓库窗失败：" + ex2.Message);
 			}
-			return null;
+			hub = null;
+			factory = null;
+			entityId = 0;
+			selectedSlot = -1;
+			try
+			{
+				PlayerAction_Inspect playerAction_Inspect = ((GameMain.mainPlayer != null && GameMain.mainPlayer.controller != null) ? GameMain.mainPlayer.controller.actionInspect : null);
+				if (closingEntityId > 0 && playerAction_Inspect != null && playerAction_Inspect.inspectId == closingEntityId && playerAction_Inspect.inspectType == EObjectType.None)
+				{
+					playerAction_Inspect.InspectNothing();
+				}
+			}
+			catch (Exception ex)
+			{
+				Plugin.Log.LogDebug("[hubwindow] 清除查看焦点失败：" + ex.Message);
+			}
+			base._OnClose();
 		}
+
+		protected override void _OnFree()
+		{
+			if (ReferenceEquals(Instance, this))
+			{
+				Instance = null;
+			}
+			base._OnFree();
+		}
+
+		public override void _OnDestroy()
+		{
+			if (ReferenceEquals(Instance, this))
+			{
+				Instance = null;
+			}
+			base._OnDestroy();
+		}
+
+		// ==================== DSPCore 声明式布局工厂 ====================
+
+		private LayoutGrid BuildTopBar()
+		{
+			return GridDsl.ContentCard(
+				row: 0, col: 0, objectName: "hub-status-bar",
+				padding: GridDsl.Inset(16f, 5f, 12f, 5f),
+				cols: new[] { GridDsl.Fr(1f), GridDsl.Px(250f), GridDsl.Px(96f), GridDsl.Px(96f) },
+				columnGap: 8f,
+				children: new[]
+				{
+					GridDsl.Node(row: 0, col: 0, objectName: "hub-summary-cell", build: (wnd, cell) =>
+					{
+						UiPageLayout.AddCenteredText(cell, "8 个独立配方槽 · 共享 60 格仓库 · 每槽 1×", 13, UiTextTone.Body,
+							TextAnchor.MiddleLeft, 0f, 0f, cell.sizeDelta.x, cell.sizeDelta.y, "hub-summary", wrap: false);
+					}),
+					GridDsl.Node(row: 0, col: 1, objectName: "hub-power-cell", build: (wnd, cell) =>
+					{
+						_powerText = UiPageLayout.AddCenteredText(cell, "功率 --", 15, UiTextTone.Gold,
+							TextAnchor.MiddleRight, 0f, 0f, cell.sizeDelta.x, cell.sizeDelta.y, "hub-power", wrap: false);
+					}),
+					GridDsl.Node(row: 0, col: 2, objectName: "hub-storage-button-cell", build: (wnd, cell) =>
+					{
+						float h = cell.sizeDelta.y;
+						UiFlatButton button = CreateFlatButton(cell, "hub-storage-button", "仓库", 0f, h / 2f, cell.sizeDelta.x, 28f,
+							() => Instance?.OpenVanillaStorage(true));
+						button.WithTip("打开原版 60 格仓库界面", 0.5f);
+					}),
+					GridDsl.Node(row: 0, col: 3, objectName: "hub-clear-button-cell", build: (wnd, cell) =>
+					{
+						float h = cell.sizeDelta.y;
+						UiFlatButton button = CreateFlatButton(cell, "hub-clear-button", "清空", 0f, h / 2f, cell.sizeDelta.x, 28f,
+							() => Instance?.ClearRecipes());
+						button.WithTip("清空选中槽位的配方；未选中时清空全部 8 个槽位", 0.5f);
+					})
+				});
+		}
+
+		private LayoutGrid BuildSlotsCard()
+		{
+			var children = new System.Collections.Generic.List<LayoutNode>
+			{
+				GridDsl.Node(row: 0, col: 0, colSpan: 4, objectName: "slot-card-header", build: (wnd, cell) =>
+				{
+					UiPageLayout.AddCenteredText(cell, "配方槽", 15, UiTextTone.Title, TextAnchor.MiddleLeft,
+						0f, 0f, 160f, 28f, "slot-card-title", wrap: false);
+					UiPageLayout.AddCenteredText(cell, "左键选择配方 · 右键查看原版制造台", 12, UiTextTone.Muted,
+						TextAnchor.MiddleRight, 160f, 0f, Mathf.Max(80f, cell.sizeDelta.x - 160f), 28f, "slot-card-hint", wrap: false);
+					UiPageLayout.AddHorizontalDivider(cell, 0f, 27f, cell.sizeDelta.x, UiPageLayout.CardHeaderSeparatorColor, 1f, "slot-card-header-line");
+				})
+			};
+			for (int i = 0; i < SlotCount; i++)
+			{
+				int slotIndex = i;
+				int row = 1 + i / 4;
+				int col = i % 4;
+				children.Add(GridDsl.Node(row: row, col: col, objectName: $"slot-{i + 1}-cell", build: (wnd, cell) => BuildSlotCell(cell, slotIndex)));
+			}
+			return GridDsl.ContentCard(
+				row: 1, col: 0, objectName: "slot-card",
+				padding: GridDsl.Inset(16f, 12f, 16f, 12f),
+				rows: new[] { GridDsl.Px(28f), GridDsl.Fr(1f), GridDsl.Fr(1f) },
+				cols: new[] { GridDsl.Fr(1f), GridDsl.Fr(1f), GridDsl.Fr(1f), GridDsl.Fr(1f) },
+				rowGap: 8f, columnGap: 10f,
+				children: children);
+		}
+
+		private LayoutGrid BuildMaterialsCard()
+		{
+			return GridDsl.ContentCard(
+				row: 2, col: 0, objectName: "material-card",
+				padding: GridDsl.Inset(16f, 8f, 16f, 8f),
+				rows: new[] { GridDsl.Px(28f), GridDsl.Px(74f) },
+				cols: new[] { GridDsl.Fr(1f) },
+				rowGap: 6f,
+				children: new[]
+				{
+					GridDsl.Node(row: 0, col: 0, objectName: "material-card-header", build: (wnd, cell) =>
+					{
+						UiPageLayout.AddCenteredText(cell, "原料", 15, UiTextTone.Title, TextAnchor.MiddleLeft,
+							0f, 0f, 160f, 28f, "material-title", wrap: false);
+						_inputHintText = UiPageLayout.AddCenteredText(cell, "", 13, UiTextTone.Muted, TextAnchor.MiddleRight,
+							160f, 0f, Mathf.Max(100f, cell.sizeDelta.x - 160f), 28f, "material-hint", wrap: false);
+						UiPageLayout.AddHorizontalDivider(cell, 0f, 27f, cell.sizeDelta.x, UiPageLayout.CardHeaderSeparatorColor, 1f, "material-header-line");
+					}),
+					GridDsl.Node(row: 1, col: 0, objectName: "material-tiles", build: (wnd, cell) => BuildMaterialTiles(cell))
+				});
+		}
+
+		private LayoutGrid BuildProductsCard()
+		{
+			return GridDsl.ContentCard(
+				row: 3, col: 0, objectName: "product-card",
+				padding: GridDsl.Inset(16f, 8f, 16f, 8f),
+				rows: new[] { GridDsl.Px(28f), GridDsl.Px(74f) },
+				cols: new[] { GridDsl.Fr(1f) },
+				rowGap: 6f,
+				children: new[]
+				{
+					GridDsl.Node(row: 0, col: 0, objectName: "product-card-header", build: (wnd, cell) =>
+					{
+						UiPageLayout.AddCenteredText(cell, "产物", 15, UiTextTone.Title, TextAnchor.MiddleLeft,
+							0f, 0f, 160f, 28f, "product-title", wrap: false);
+						UiPageLayout.AddCenteredText(cell, "产物优先回仓 · 满仓时积压槽内", 12, UiTextTone.Muted,
+							TextAnchor.MiddleRight, 160f, 0f, Mathf.Max(100f, cell.sizeDelta.x - 160f), 28f, "product-hint", wrap: false);
+						UiPageLayout.AddHorizontalDivider(cell, 0f, 27f, cell.sizeDelta.x, UiPageLayout.CardHeaderSeparatorColor, 1f, "product-header-line");
+					}),
+					GridDsl.Node(row: 1, col: 0, objectName: "product-tiles", build: (wnd, cell) => BuildProductTiles(cell))
+				});
+		}
+
+		private void BuildSlotCell(RectTransform cell, int index)
+		{
+			float w = cell.sizeDelta.x;
+			float h = cell.sizeDelta.y;
+
+			RectTransform card = UiPageLayout.CreateContentCard(cell, $"slot-{index + 1}-panel", 0f, 0f, w, h, strong: false);
+			_slotCards[index] = card;
+
+			UiImageButton icon = UiImageButton.CreateImageButton(16f, h / 2f, cell, null, 78f, 78f);
+			icon.gameObject.name = $"slot-{index + 1}-icon-button";
+			// UiImageButton 在 sprite 为空时仍会绘制一张白色纯色图，空槽位必须先隐藏图标层。
+			icon.spriteImage.enabled = false;
+			int captured = index;
+			icon.WithClickEvent(() => OnSlotClick(captured), () => OnSlotRightClick(captured));
+			_slotIcons[index] = icon;
+
+			float textLeft = 106f;
+			float textWidth = Mathf.Max(40f, w - textLeft - 14f);
+			_slotTitles[index] = UiPageLayout.AddCenteredText(cell, "", 15, UiTextTone.Title, TextAnchor.MiddleLeft,
+				textLeft, 22f, textWidth, 24f, $"slot-{index + 1}-title", wrap: false);
+			_slotSubtitles[index] = UiPageLayout.AddCenteredText(cell, "", 13, UiTextTone.Muted, TextAnchor.MiddleLeft,
+				textLeft, 49f, textWidth, 20f, $"slot-{index + 1}-detail", wrap: false);
+
+			_slotBars[index] = UiProgressBar.CreateProgressBar(cell, $"slot-{index + 1}-progress",
+				textLeft, h - 46f, textWidth, 8f, ToneGold, null);
+
+			UiFlatButton clearButton = CreateFlatButton(cell, $"slot-{index + 1}-clear-button", "×",
+				w - 14f - 26f, h - 20f, 26f, 26f, () => OnSlotClear(captured));
+			clearButton.WithTip("清空该槽位配方", 0.5f);
+			clearButton.gameObject.SetActive(false);
+			_slotClearButtons[index] = clearButton;
+		}
+
+		private void BuildMaterialTiles(RectTransform parent)
+		{
+			float w = parent.sizeDelta.x;
+			float h = parent.sizeDelta.y;
+			const float gap = 6f;
+			float tileW = (w - gap * (SlotCount - 1)) / SlotCount;
+			for (int i = 0; i < SlotCount; i++)
+			{
+				RectTransform tile = UiPageLayout.CreateContentCard(parent, $"material-slot-{i + 1}", i * (tileW + gap), 0f, tileW, h, strong: false);
+				_matCards[i] = tile;
+
+				UiImageButton icon = UiImageButton.CreateImageButton(8f, h / 2f, tile, null, 48f, 48f);
+				icon.gameObject.name = $"material-slot-{i + 1}-icon";
+				icon.gameObject.SetActive(false);
+				_matIcons[i] = icon;
+
+				float textX = 62f;
+				float textW = Mathf.Max(24f, tileW - textX - 4f);
+				_matCounts[i] = UiPageLayout.AddCenteredText(tile, "", 14, UiTextTone.Body, TextAnchor.MiddleLeft,
+					textX, 10f, textW, 24f, $"material-slot-{i + 1}-count", wrap: false);
+				_matTags[i] = UiPageLayout.AddCenteredText(tile, "", 12, UiTextTone.Gold, TextAnchor.MiddleLeft,
+					textX, 38f, textW, 20f, $"material-slot-{i + 1}-tag", wrap: false);
+			}
+		}
+
+		private void BuildProductTiles(RectTransform parent)
+		{
+			float w = parent.sizeDelta.x;
+			float h = parent.sizeDelta.y;
+			const float gap = 6f;
+			float tileW = (w - gap * (SlotCount - 1)) / SlotCount;
+			for (int i = 0; i < SlotCount; i++)
+			{
+				RectTransform tile = UiPageLayout.CreateContentCard(parent, $"product-slot-{i + 1}", i * (tileW + gap), 0f, tileW, h, strong: false);
+				_prodCards[i] = tile;
+
+				UiImageButton icon = UiImageButton.CreateImageButton(8f, h / 2f, tile, null, 48f, 48f);
+				icon.gameObject.name = $"product-slot-{i + 1}-icon";
+				icon.gameObject.SetActive(false);
+				_prodIcons[i] = icon;
+
+				float textX = 62f;
+				float textW = Mathf.Max(24f, tileW - textX - 4f);
+				_prodCounts[i] = UiPageLayout.AddCenteredText(tile, "", 15, UiTextTone.Body, TextAnchor.MiddleLeft,
+					textX, (h - 24f) / 2f, textW, 24f, $"product-slot-{i + 1}-count", wrap: false);
+			}
+		}
+
+		private static UiFlatButton CreateFlatButton(RectTransform parent, string objectName, string label, float x, float y,
+			float width, float height, UnityAction onClick, int fontSize = 15)
+		{
+			UiFlatButton button = UiFlatButton.CreateFlatButton(x, y, parent, label, fontSize, _ => onClick?.Invoke());
+			button.gameObject.name = objectName;
+			button.WithSize(width, height);
+			UiRectTransformUtils.NormalizeRectWithMidLeft(button, x, y, parent);
+			return button;
+		}
+
+		// ==================== 业务交互 ====================
 
 		private void ClearRecipes()
 		{
@@ -929,7 +732,7 @@ namespace DSPMolecularHub
 			}
 			else
 			{
-				for (int i = 0; i < 8; i++)
+				for (int i = 0; i < SlotCount; i++)
 				{
 					hub.SetSlotRecipe(i, 0);
 				}
@@ -960,10 +763,10 @@ namespace DSPMolecularHub
 		{
 			int num = selectedSlot;
 			selectedSlot = -1;
-			Plugin.Log.LogDebug(string.Format("配方回调：槽位={0}，配方={1}", num, (recipe != null) ? (recipe.ID + "(" + recipe.Type.ToString() + ")") : "null"));
+			Plugin.Log.LogDebug($"配方回调：槽位={num}，配方={((recipe != null) ? (recipe.ID + "(" + recipe.Type.ToString() + ")") : "null")}");
 			if (hub == null || num < 0)
 			{
-				Plugin.Log.LogDebug(string.Format("配方回调被忽略：hub={0} slot={1}", (hub == null) ? "null" : "ok", num));
+				Plugin.Log.LogDebug($"配方回调被忽略：hub={((hub == null) ? "null" : "ok")} slot={num}");
 				return;
 			}
 			if (recipe == null)
@@ -995,21 +798,17 @@ namespace DSPMolecularHub
 					return;
 				}
 				float realtimeSinceStartup = Time.realtimeSinceStartup;
-				if (realtimeSinceStartup - clearBtnLast[slotIndex] < 0.35f)
+				if (realtimeSinceStartup - _clearBtnLast[slotIndex] < 0.35f)
 				{
 					return;
 				}
-				clearBtnLast[slotIndex] = realtimeSinceStartup;
+				_clearBtnLast[slotIndex] = realtimeSinceStartup;
 				if (hub.GetSlotRecipe(slotIndex) != 0)
 				{
 					hub.SetSlotRecipe(slotIndex, 0);
 					if (selectedSlot == slotIndex)
 					{
 						selectedSlot = -1;
-					}
-					if (detailSlot == slotIndex)
-					{
-						ToggleDetail(-1);
 					}
 					Plugin.Log.LogDebug("UI X：已清空槽位 " + slotIndex + " 的配方（needs/requires 将立即重映射，槽内缓存已退还玩家）。");
 					UpdateUI();
@@ -1018,30 +817,6 @@ namespace DSPMolecularHub
 			catch (Exception ex)
 			{
 				Plugin.Log.LogWarning("清空槽位异常：" + ex.Message);
-			}
-		}
-
-		private void ToggleDetail(int slotIndex)
-		{
-			if (slotIndex < 0 || slotIndex >= 8)
-			{
-				detailSlot = -1;
-				if (detailPanel != null)
-				{
-					detailPanel.gameObject.SetActive(value: false);
-				}
-			}
-			else if (detailSlot == slotIndex)
-			{
-				detailSlot = -1;
-				if (detailPanel != null)
-				{
-					detailPanel.gameObject.SetActive(value: false);
-				}
-			}
-			else
-			{
-				detailSlot = slotIndex;
 			}
 		}
 
@@ -1073,7 +848,7 @@ namespace DSPMolecularHub
 				mirrorHubEntity = entityId;
 				mirrorSavedRecipeId = factorySystem.assemblerPool[slotPoolId].recipeId;
 				mirrorSavedRecipeType = factorySystem.assemblerPool[slotPoolId].recipeType;
-				// AssemblerComponent 是 struct！必须直接对数组元素赋值，先取局部变量再改只改到副本（这正是上一版 NRE 的原因）。
+				// AssemblerComponent 是 struct！必须直接对数组元素赋值，先取局部变量再改只改到副本。
 				factorySystem.assemblerPool[slotPoolId].entityId = entityId;
 				factory.entityPool[entityId].assemblerId = slotPoolId;
 				assemblerWindow.assemblerId = slotPoolId;
@@ -1088,12 +863,7 @@ namespace DSPMolecularHub
 						vanillaWinOriginalPos = assemblerWindow.windowTrans.anchoredPosition;
 						vanillaWinPosSaved = true;
 					}
-					assemblerWindow.windowTrans.anchoredPosition = vanillaWinOriginalPos + new Vector2(0f, 140f);
-				}
-				vanillaSlot = slotIndex;
-				if (detailSlot >= 0)
-				{
-					ToggleDetail(-1);
+					assemblerWindow.windowTrans.anchoredPosition = vanillaWinOriginalPos + new Vector2(0f, VanillaWinYOffset);
 				}
 				Plugin.Log.LogDebug($"[mirror] 右键槽位 {slotIndex} → 原版制造台窗口（assemblerPool id={slotPoolId}，临时 entityId={entityId}，recipe={mirrorSavedRecipeId}，active={assemblerWindow.active}）");
 			}
@@ -1105,19 +875,62 @@ namespace DSPMolecularHub
 			}
 		}
 
+		/// <summary>右键无法打开原版制造台窗口时，用 DSPCore 通用信息弹窗显示只读详情。</summary>
 		private void ShowDetailFallback(int slotIndex)
 		{
-			bool firstOpen = detailSlot != slotIndex;
-			ToggleDetail(slotIndex);
-			if (firstOpen)
-			{
-				UIRealtimeTip.Popup("该配方槽暂无法打开原版窗口：右键看详情，左键改配方");
-			}
-			Plugin.Log.LogDebug($"[mirror] 槽位 {slotIndex} 退回自绘详情面板");
+			UIRealtimeTip.Popup("该配方槽暂无法打开原版窗口：右键看详情，左键改配方");
+			UiDialogWindow.ShowMessage($"槽位 {slotIndex + 1} 详情", BuildDetailText(slotIndex), "关闭");
+			Plugin.Log.LogDebug($"[mirror] 槽位 {slotIndex} 退回 DSPCore 详情弹窗");
 		}
 
-		/// <summary>枢纽窗关闭时，把只读镜像借用的原版制造台窗口一并关掉（先解绑再隐藏，避免窗口后续 Tick 读到 entityId=0）。</summary>
-		/// <summary>把被镜像的原版制造台窗口静默收起（点枢纽接管前要先收尾，否则会重入 OnAssemblerIdChange 撞 NRE）。</summary>
+		private string BuildDetailText(int slotIndex)
+		{
+			if (hub == null || !hub.TryGetSlot(slotIndex, out var slot) || slot.recipeId == 0)
+			{
+				return "该槽位没有配方";
+			}
+			RecipeProto recipeProto = LDB.recipes.Select(slot.recipeId);
+			string name = ((recipeProto != null) ? recipeProto.name : slot.recipeId.ToString());
+			int timeSpend = ((slot.recipeExecuteData == null) ? 1 : slot.recipeExecuteData.timeSpend);
+			float progress = ((timeSpend > 0) ? (Mathf.Clamp01((float)slot.time / (float)timeSpend) * 100f) : 0f);
+			StringBuilder sb = new StringBuilder(512);
+			sb.AppendFormat("槽位 {0}：{1}\n运行：{2}    进度：{3:0.0}%\n本槽产量：{4:0.0} 个/min\n", slotIndex + 1, name, slot.replicating ? "生产中" : "空闲", progress, ratePerMin[slotIndex]);
+			if (slot.recipeExecuteData != null && slot.served != null && slot.recipeExecuteData.requires != null)
+			{
+				sb.Append("输入：\n");
+				int count = Mathf.Min(slot.recipeExecuteData.requires.Length, slot.served.Length);
+				for (int i = 0; i < count; i++)
+				{
+					int need = 1;
+					if (slot.recipeExecuteData.requireCounts != null && i < slot.recipeExecuteData.requireCounts.Length)
+					{
+						need = slot.recipeExecuteData.requireCounts[i];
+					}
+					int itemId = slot.recipeExecuteData.requires[i];
+					ItemProto itemProto = LDB.items.Select(itemId);
+					sb.AppendFormat("  {0}  {1}/{2}\n", (itemProto != null) ? itemProto.name : itemId.ToString(), slot.served[i], need);
+				}
+			}
+			if (slot.recipeExecuteData != null && slot.produced != null && slot.recipeExecuteData.products != null)
+			{
+				sb.Append("产物：\n");
+				int count = Mathf.Min(slot.recipeExecuteData.products.Length, slot.produced.Length);
+				for (int i = 0; i < count; i++)
+				{
+					int itemId = slot.recipeExecuteData.products[i];
+					int perBatch = 1;
+					if (slot.recipeExecuteData.productCounts != null && i < slot.recipeExecuteData.productCounts.Length)
+					{
+						perBatch = slot.recipeExecuteData.productCounts[i];
+					}
+					ItemProto itemProto = LDB.items.Select(itemId);
+					sb.AppendFormat("  {0}\n    ×{1}/批（槽内 {2}）\n", (itemProto != null) ? itemProto.name : itemId.ToString(), perBatch, slot.produced[i]);
+				}
+			}
+			return sb.ToString();
+		}
+
+		/// <summary>把被镜像的原版制造台窗口静默收起。</summary>
 		internal void CloseMirrorVanillaWindow()
 		{
 			try
@@ -1165,8 +978,7 @@ namespace DSPMolecularHub
 				HubComponent hubComponent = ((num2 > 0) ? HubRegistry.FindByEntity(planetFactory, num2) : null);
 				if (hubComponent != null)
 				{
-					// 枢纽槽位是权威状态：还原时以枢纽当前配方为准（镜像期间喂料器可能已经刷新过组件配方，
-					// 直接把旧值写回去会让槽位停在"仓库有配方、组件没配方"的错位状态）。
+					// 枢纽槽位是权威状态：还原时以枢纽当前配方为准（镜像期间喂料器可能已经刷新过组件配方）。
 					num7 = hubComponent.GetSlotRecipe(num3);
 				}
 				if (num > 0 && num < factorySystem.assemblerPool.Length && factorySystem.assemblerPool[num].id == num)
@@ -1175,8 +987,7 @@ namespace DSPMolecularHub
 					bool changed = factorySystem.assemblerPool[num].recipeId != num7;
 					if (changed)
 					{
-						// 0.2.2：只读镜像期间配方被改过时，先把旧配方的已备料/积压产物**连点数**退回仓库
-						// （仓库满则退玩家），再切配方。0.2.1 只是把 served/incServed 清空，物品和点数一起丢了。
+						// 只读镜像期间配方被改过时，先把旧配方的已备料/积压产物连点数退回仓库。
 						if (hubComponent != null)
 						{
 							hubComponent.RefundSlotBufferByPool(num);
@@ -1205,6 +1016,8 @@ namespace DSPMolecularHub
 			}
 		}
 
+		// ==================== 每帧刷新（只改 DSPCore 控件属性） ====================
+
 		private void DebugDumpSlots()
 		{
 			if (!DebugEnabled)
@@ -1212,39 +1025,88 @@ namespace DSPMolecularHub
 				return;
 			}
 			float realtimeSinceStartup = Time.realtimeSinceStartup;
-			if (!(realtimeSinceStartup < dbgNext))
+			if (realtimeSinceStartup < _dbgNext)
 			{
-				dbgNext = realtimeSinceStartup + 2f;
-				if (dbgSb == null)
-				{
-					dbgSb = new StringBuilder(256);
-				}
-				dbgSb.Length = 0;
-				dbgSb.Append("槽位状态：");
-				for (int i = 0; i < 8; i++)
-				{
-					int num = ((hub != null) ? hub.GetSlotRecipe(i) : 0);
-					float num2 = ((slotFrames[i] != null) ? slotFrames[i].color.a : (-1f));
-					float num3 = ((slotIcons[i] != null) ? slotIcons[i].color.a : (-1f));
-					bool flag = slotIcons[i] != null && slotIcons[i].sprite != null;
-					dbgSb.AppendFormat("[{0}]配方={1} 框a={2:0.00} 图a={3:0.00} 有图={4}  ", i, num, num2, num3, flag);
-				}
-				dbgSb.Append("选中=").Append(selectedSlot);
-				dbgSb.Append(" | drive=").Append(Patches.DriveTicks);
-				Plugin.Log.LogDebug(dbgSb.ToString());
+				return;
 			}
+			_dbgNext = realtimeSinceStartup + 2f;
+			if (_dbgSb == null)
+			{
+				_dbgSb = new StringBuilder(256);
+			}
+			_dbgSb.Length = 0;
+			_dbgSb.Append("槽位状态：");
+			for (int i = 0; i < SlotCount; i++)
+			{
+				int recipeId = ((hub != null) ? hub.GetSlotRecipe(i) : 0);
+				float progress = ((_slotBars[i] != null) ? _slotBars[i].Progress : -1f);
+				bool hasIcon = _slotIcons[i] != null && _slotIcons[i].ProtoID != 0;
+				_dbgSb.AppendFormat("[{0}]配方={1} 进度={2:0.00} 有图={3}  ", i, recipeId, progress, hasIcon);
+			}
+			_dbgSb.Append("选中=").Append(selectedSlot);
+			_dbgSb.Append(" | drive=").Append(Patches.DriveTicks);
+			Plugin.Log.LogDebug(_dbgSb.ToString());
+		}
+
+		private static void SetText(Text text, string value)
+		{
+			if (text != null && !string.Equals(text.text, value, StringComparison.Ordinal))
+			{
+				text.text = value;
+			}
+		}
+
+		private static void SetTone(Text text, Color color)
+		{
+			if (text != null && text.color != color)
+			{
+				text.color = color;
+			}
+		}
+
+		private void ApplySlotCardState(int index, int state)
+		{
+			if (_slotCards[index] == null || _slotCardState[index] == state)
+			{
+				return;
+			}
+			_slotCardState[index] = state;
+			CardVisualState visual = ((state == 2) ? CardVisualState.Selected : ((state == 1) ? CardVisualState.Strong : CardVisualState.Normal));
+			UiPageLayout.SetCardState(_slotCards[index], visual);
+		}
+
+		private void ApplyTileCardState(RectTransform[] cards, int[] states, int index, bool highlighted)
+		{
+			if (cards[index] == null)
+			{
+				return;
+			}
+			int state = (highlighted ? 1 : 0);
+			if (states[index] == state)
+			{
+				return;
+			}
+			states[index] = state;
+			UiPageLayout.SetCardState(cards[index], highlighted ? CardVisualState.Strong : CardVisualState.Normal);
 		}
 
 		private void UpdateUI()
 		{
 			if (hub == null || factory == null)
 			{
-				Close();
+				if (IsOpen)
+				{
+					Close();
+				}
 				return;
 			}
 			if (GameMain.localPlanet == null || GameMain.localPlanet.factory != factory)
 			{
 				Close();
+				return;
+			}
+			if (_powerText == null || _slotBars[SlotCount - 1] == null || _prodIcons[SlotCount - 1] == null)
+			{
 				return;
 			}
 			DebugDumpSlots();
@@ -1257,266 +1119,274 @@ namespace DSPMolecularHub
 					RestoreVanillaWindowPos();
 				}
 			}
+
+			// 功率
+			if (factory.entityPool == null || entityId <= 0 || entityId >= factory.entityPool.Length)
+			{
+				Close();
+				return;
+			}
 			int powerConId = factory.entityPool[entityId].powerConId;
 			PowerSystem powerSystem = factory.powerSystem;
-			if (powerConId > 0 && powerConId < powerSystem.consumerPool.Length)
+			if (powerConId > 0 && powerSystem != null && powerConsumerPoolValid(powerSystem, powerConId))
 			{
 				PowerConsumerComponent powerConsumerComponent = powerSystem.consumerPool[powerConId];
-				PowerNetwork powerNetwork = powerSystem.netPool[powerConsumerComponent.networkId];
-				double num = ((powerNetwork != null && powerConsumerComponent.networkId > 0) ? powerNetwork.consumerRatio : 0.0);
-				float num2 = (float)powerConsumerComponent.requiredEnergy * 60f;
-				powerText.text = $"{FormatWatt((double)num2 * num)} / {FormatWatt(21600000.0)}  ({num * 100.0:0}%)";
+				PowerNetwork powerNetwork = ((powerConsumerComponent.networkId >= 0 && powerConsumerComponent.networkId < powerSystem.netPool.Length) ? powerSystem.netPool[powerConsumerComponent.networkId] : null);
+				double ratio = ((powerNetwork != null && powerConsumerComponent.networkId > 0) ? powerNetwork.consumerRatio : 0.0);
+				double maxWatt = (double)powerConsumerComponent.requiredEnergy * 60.0;
+				SetText(_powerText, $"{FormatWatt(maxWatt * ratio)} / {FormatWatt(21600000.0)}  ({ratio * 100.0:0}%)");
 			}
 			else
 			{
-				powerText.text = "--";
+				SetText(_powerText, "--");
 			}
-			int num3 = 0;
-			for (int i = 0; i < 8; i++)
+
+			// 8 个配方槽：图标按钮 / 标题 / 状态+速率 / UiProgressBar / 清空按钮
+			float now = Time.realtimeSinceStartup;
+			for (int i = 0; i < SlotCount; i++)
 			{
-				bool flag = hub.TryGetSlot(i, out var slot);
-				int num4 = (flag ? slot.recipeId : 0);
-				if (num4 != 0)
+				bool hasSlot = hub.TryGetSlot(i, out var slot);
+				int recipeId = (hasSlot ? slot.recipeId : 0);
+				int cycles = (hasSlot ? slot.cycleCount : 0);
+				if (recipeId != rateLastRecipe[i])
 				{
-					num3++;
-				}
-				if (num4 == 0)
-				{
-					slotIcons[i].sprite = null;
-					slotIcons[i].color = new Color(1f, 1f, 1f, 0f);
-					slotProgress[i].fillAmount = 0f;
-					slotLabels[i].text = $"槽{i + 1}（空）";
-					slotFrames[i].color = new Color(0.1f, 0.22f, 0.2f, 0.95f);
-				}
-				else
-				{
-					RecipeProto recipeProto = LDB.recipes.Select(num4);
-					slotIcons[i].sprite = recipeProto?.iconSprite;
-					slotIcons[i].color = Color.white;
-					int num5 = ((slot.recipeExecuteData == null) ? 1 : slot.recipeExecuteData.timeSpend);
-					slotProgress[i].fillAmount = ((num5 > 0) ? Mathf.Clamp01((float)slot.time / (float)num5) : 0f);
-					string s = ((recipeProto != null) ? recipeProto.name : num4.ToString());
-					slotLabels[i].text = $"槽{i + 1} {Truncate(s, 5)}";
-					slotFrames[i].color = (slot.replicating ? new Color(HubConst.TintTeal.r * 0.55f, HubConst.TintTeal.g * 0.55f, HubConst.TintTeal.b * 0.55f, 0.95f) : new Color(0.2f, 0.16f, 0.08f, 0.95f));
-				}
-				int num6 = (flag ? slot.cycleCount : 0);
-				float realtimeSinceStartup = Time.realtimeSinceStartup;
-				if (num4 != rateLastRecipe[i])
-				{
-					rateLastRecipe[i] = num4;
-					rateStamp[i] = realtimeSinceStartup;
-					rateCycle[i] = num6;
+					rateLastRecipe[i] = recipeId;
+					rateStamp[i] = now;
+					rateCycle[i] = cycles;
 					ratePerMin[i] = 0f;
 				}
 				else if (rateStamp[i] <= 0f)
 				{
-					rateStamp[i] = realtimeSinceStartup;
-					rateCycle[i] = num6;
+					rateStamp[i] = now;
+					rateCycle[i] = cycles;
 				}
-				else if (realtimeSinceStartup - rateStamp[i] >= 2f)
+				else if (now - rateStamp[i] >= 2f)
 				{
-					ratePerMin[i] = (float)(num6 - rateCycle[i]) * 60f / (realtimeSinceStartup - rateStamp[i]);
-					rateStamp[i] = realtimeSinceStartup;
-					rateCycle[i] = num6;
+					ratePerMin[i] = (float)(cycles - rateCycle[i]) * 60f / (now - rateStamp[i]);
+					rateStamp[i] = now;
+					rateCycle[i] = cycles;
 				}
-				if (num4 != 0 && slotLabels[i] != null)
+
+				if (recipeId == 0)
 				{
-					slotLabels[i].text = slotLabels[i].text + $" {ratePerMin[i]:0.0}/min";
-				}
-				if (slotSelect[i] != null)
-				{
-					slotSelect[i].gameObject.SetActive(i == selectedSlot);
-				}
-			}
-			int num7 = 0;
-			try
-			{
-				num7 = hub.FillRequiredInputs(matItems, 8);
-			}
-			catch
-			{
-				num7 = 0;
-			}
-			int allInputTypeCount = hub.AllInputTypeCount;
-			for (int j = 0; j < 8; j++)
-			{
-				if (matFrames[j] == null || matIcons[j] == null || matCounts[j] == null)
-				{
-					continue;
-				}
-				int num8 = ((j < num7) ? matItems[j] : 0);
-				
-				if (num8 <= 0)
-				{
-					matIcons[j].sprite = null;
-					matIcons[j].color = new Color(1f, 1f, 1f, 0f);
-					matCounts[j].text = "";
-					if (matTags[j] != null)
+					if (_slotShownRecipe[i] != 0)
 					{
-						matTags[j].text = "";
+						_slotShownRecipe[i] = 0;
+						_slotIcons[i].Proto = null;
+						_slotIcons[i].spriteImage.enabled = false;
+						_slotIcons[i].WithTip($"槽位 {i + 1} · 左键选配方，右键看原版制造台");
 					}
-					matFrames[j].color = new Color(0.1f, 0.2f, 0.19f, 0.9f);
-					continue;
-				}
-				ItemProto itemProto = LDB.items.Select(num8);
-				matIcons[j].sprite = itemProto?.iconSprite;
-				matIcons[j].color = Color.white;
-				matCounts[j].text = "×" + hub.GetHubStock(num8);
-				bool flag3 = hub.IsAdvertisedItem(num8);
-				if (matTags[j] != null)
-				{
-					matTags[j].text = (flag3 ? "外" : "内");
-					matTags[j].color = (flag3 ? new Color(0.45f, 0.95f, 0.75f) : new Color(0.95f, 0.78f, 0.38f));
-				}
-				if (flag3)
-				{
-					matFrames[j].color = new Color(0.1f, 0.28f, 0.24f, 0.95f);
+					_slotBars[i].SetProgress(0f);
+					SetText(_slotTitles[i], $"槽{i + 1}（空）");
+					SetTone(_slotTitles[i], ToneMuted);
+					SetText(_slotSubtitles[i], "点击选择配方");
+					SetTone(_slotSubtitles[i], ToneMuted);
+					if (_slotClearButtons[i].gameObject.activeSelf)
+					{
+						_slotClearButtons[i].gameObject.SetActive(false);
+					}
+					ApplySlotCardState(i, (i == selectedSlot) ? 2 : 0);
 				}
 				else
 				{
-					matFrames[j].color = new Color(0.26f, 0.2f, 0.1f, 0.95f);
+					RecipeProto recipeProto = LDB.recipes.Select(recipeId);
+					if (_slotShownRecipe[i] != recipeId)
+					{
+						_slotShownRecipe[i] = recipeId;
+						if (recipeProto != null)
+						{
+							_slotIcons[i].Proto = recipeProto;
+							_slotIcons[i].spriteImage.enabled = true;
+						}
+						else
+						{
+							_slotIcons[i].Proto = null;
+							_slotIcons[i].spriteImage.enabled = false;
+							_slotIcons[i].WithTip($"槽位 {i + 1} · 配方 {recipeId}");
+						}
+					}
+					int timeSpend = ((slot.recipeExecuteData == null) ? 1 : slot.recipeExecuteData.timeSpend);
+					_slotBars[i].SetProgress((timeSpend > 0) ? Mathf.Clamp01((float)slot.time / (float)timeSpend) : 0f);
+					string recipeName = ((recipeProto != null) ? recipeProto.name : recipeId.ToString());
+					SetText(_slotTitles[i], $"槽{i + 1} {Truncate(recipeName, 6)}");
+					SetTone(_slotTitles[i], ToneTitle);
+					bool replicating = slot.replicating;
+					SetText(_slotSubtitles[i], $"{(replicating ? "生产中" : "待机")} · {ratePerMin[i]:0.0}/min");
+					SetTone(_slotSubtitles[i], replicating ? ToneAccent : ToneGold);
+					if (!_slotClearButtons[i].gameObject.activeSelf)
+					{
+						_slotClearButtons[i].gameObject.SetActive(true);
+					}
+					ApplySlotCardState(i, (i == selectedSlot) ? 2 : 1);
+				}
+				bool selected = (i == selectedSlot);
+				if (_slotIcons[i].Selected != selected)
+				{
+					_slotIcons[i].Selected = selected;
 				}
 			}
-			int num9 = Mathf.Max(0, allInputTypeCount - num7);
-			if (inputHintText != null)
+
+			// 原料
+			int filled = 0;
+			try
 			{
-				int num10 = 0;
-				int num11 = 0;
+				filled = hub.FillRequiredInputs(_matItems, SlotCount);
+			}
+			catch
+			{
+				filled = 0;
+			}
+			int allInputTypeCount = hub.AllInputTypeCount;
+			for (int j = 0; j < SlotCount; j++)
+			{
+				int itemId = ((j < filled) ? _matItems[j] : 0);
+				if (itemId <= 0)
+				{
+					if (_matShownItem[j] != 0)
+					{
+						_matShownItem[j] = 0;
+						_matIcons[j].Proto = null;
+						if (_matIcons[j].gameObject.activeSelf)
+						{
+							_matIcons[j].gameObject.SetActive(false);
+						}
+					}
+					SetText(_matCounts[j], "");
+					SetText(_matTags[j], "");
+					ApplyTileCardState(_matCards, _matCardState, j, false);
+					continue;
+				}
+				ItemProto itemProto = LDB.items.Select(itemId);
+				if (_matShownItem[j] != itemId)
+				{
+					_matShownItem[j] = itemId;
+					if (itemProto != null)
+					{
+						_matIcons[j].Proto = itemProto;
+						if (!_matIcons[j].gameObject.activeSelf)
+						{
+							_matIcons[j].gameObject.SetActive(true);
+						}
+					}
+					else
+					{
+						_matIcons[j].Proto = null;
+						if (_matIcons[j].gameObject.activeSelf)
+						{
+							_matIcons[j].gameObject.SetActive(false);
+						}
+					}
+				}
+				SetText(_matCounts[j], "×" + hub.GetHubStock(itemId));
+				SetTone(_matCounts[j], ToneBody);
+				bool advertised = hub.IsAdvertisedItem(itemId);
+				SetText(_matTags[j], advertised ? "外" : "内");
+				SetTone(_matTags[j], advertised ? ToneAccent : ToneGold);
+				ApplyTileCardState(_matCards, _matCardState, j, advertised);
+			}
+			int missingHidden = Mathf.Max(0, allInputTypeCount - filled);
+			if (_inputHintText != null)
+			{
+				int unadvertised = 0;
 				try
 				{
-					num10 = hub.ExternalInputTypeCount;
-					num11 = hub.GetUnadvertisedExternalInputs(uiTempUnadvertised, uiTempUnadvertised.Length);
+					unadvertised = hub.GetUnadvertisedExternalInputs(_uiTempUnadvertised, _uiTempUnadvertised.Length);
 				}
 				catch
 				{
-					num11 = 0;
+					unadvertised = 0;
 				}
-				if (num11 > 0)
+				if (unadvertised > 0)
 				{
-					StringBuilder stringBuilder = new StringBuilder(220);
-					stringBuilder.Append("仓库缺料：");
-					for (int k = 0; k < num11; k++)
+					_hintBuilder.Length = 0;
+					_hintBuilder.Append("仓库缺料：");
+					for (int k = 0; k < unadvertised; k++)
 					{
 						if (k > 0)
 						{
-							stringBuilder.Append(',');
+							_hintBuilder.Append(',');
 						}
-						int id = uiTempUnadvertised[k];
-						ItemProto itemProto2 = LDB.items.Select(id);
-						stringBuilder.Append((itemProto2 != null) ? itemProto2.name : id.ToString());
+						int id = _uiTempUnadvertised[k];
+						ItemProto missingItem = LDB.items.Select(id);
+						_hintBuilder.Append((missingItem != null) ? missingItem.name : id.ToString());
 					}
-					if (num9 > 0)
+					if (missingHidden > 0)
 					{
-						stringBuilder.AppendFormat("（另有 {0} 种未显示）", num9);
+						_hintBuilder.AppendFormat("（另有 {0} 种未显示）", missingHidden);
 					}
-					inputHintText.text = stringBuilder.ToString();
-					inputHintText.color = new Color(1f, 0.58f, 0.32f, 1f);
+					SetText(_inputHintText, _hintBuilder.ToString());
+					SetTone(_inputHintText, ToneWarning);
 				}
 				else if (allInputTypeCount > 0)
 				{
-					inputHintText.text = "原料已齐";
-					inputHintText.color = new Color(0.62f, 0.75f, 0.72f, 1f);
+					SetText(_inputHintText, "原料已齐");
+					SetTone(_inputHintText, TonePositive);
 				}
 				else
 				{
-					inputHintText.text = "";
+					SetText(_inputHintText, "");
+					SetTone(_inputHintText, ToneMuted);
 				}
 			}
-			int num12 = 0;
+
+			// 产物
+			int productCount = 0;
 			try
 			{
-				num12 = hub.CollectProducts(prodItems, prodCountVals, 8);
+				productCount = hub.CollectProducts(_prodItems, _prodCountVals, SlotCount);
 			}
 			catch
 			{
-				num12 = 0;
+				productCount = 0;
 			}
-			
-			for (int l = 0; l < 8; l++)
+			for (int l = 0; l < SlotCount; l++)
 			{
-				if (!(prodFrames[l] == null) && !(prodIcons[l] == null) && !(prodCounts[l] == null))
+				int itemId = ((l < productCount) ? _prodItems[l] : 0);
+				if (itemId <= 0)
 				{
-					int num13 = ((l < num12) ? prodItems[l] : 0);
-					if (num13 <= 0)
+					if (_prodShownItem[l] != 0)
 					{
-						prodIcons[l].sprite = null;
-						prodIcons[l].color = new Color(1f, 1f, 1f, 0f);
-						prodCounts[l].text = "";
-						prodFrames[l].color = new Color(0.1f, 0.2f, 0.19f, 0.9f);
+						_prodShownItem[l] = 0;
+						_prodIcons[l].Proto = null;
+						if (_prodIcons[l].gameObject.activeSelf)
+						{
+							_prodIcons[l].gameObject.SetActive(false);
+						}
+					}
+					SetText(_prodCounts[l], "");
+					ApplyTileCardState(_prodCards, _prodCardState, l, false);
+					continue;
+				}
+				ItemProto itemProto = LDB.items.Select(itemId);
+				if (_prodShownItem[l] != itemId)
+				{
+					_prodShownItem[l] = itemId;
+					if (itemProto != null)
+					{
+						_prodIcons[l].Proto = itemProto;
+						if (!_prodIcons[l].gameObject.activeSelf)
+						{
+							_prodIcons[l].gameObject.SetActive(true);
+						}
 					}
 					else
 					{
-						ItemProto itemProto3 = LDB.items.Select(num13);
-						prodIcons[l].sprite = itemProto3?.iconSprite;
-						prodIcons[l].color = Color.white;
-						prodCounts[l].text = "×" + prodCountVals[l];
-						prodFrames[l].color = new Color(0.14f, 0.28f, 0.22f, 0.95f);
-					}
-				}
-			}
-			if (detailPanel != null)
-			{
-				if (detailSlot < 0)
-				{
-					detailPanel.gameObject.SetActive(value: false);
-				}
-				else if (detailText != null)
-				{
-					if (hub.TryGetSlot(detailSlot, out var slot2) && slot2.recipeId != 0)
-					{
-						RecipeProto recipeProto2 = LDB.recipes.Select(slot2.recipeId);
-						string text2 = ((recipeProto2 != null) ? recipeProto2.name : slot2.recipeId.ToString());
-						int num14 = ((slot2.recipeExecuteData == null) ? 1 : slot2.recipeExecuteData.timeSpend);
-						float num15 = ((num14 > 0) ? (Mathf.Clamp01((float)slot2.time / (float)num14) * 100f) : 0f);
-						StringBuilder stringBuilder2 = new StringBuilder(512);
-						stringBuilder2.AppendFormat("槽位 {0}：{1}\n运行：{2}    进度：{3:0.0}%\n本槽产量：{4:0.0} 个/min\n", detailSlot + 1, text2, slot2.replicating ? "生产中" : "空闲", num15, ratePerMin[detailSlot]);
-						if (slot2.recipeExecuteData != null && slot2.served != null && slot2.recipeExecuteData.requires != null)
+						_prodIcons[l].Proto = null;
+						if (_prodIcons[l].gameObject.activeSelf)
 						{
-							stringBuilder2.Append("输入：\n");
-							int num16 = Mathf.Min(slot2.recipeExecuteData.requires.Length, slot2.served.Length);
-							for (int m = 0; m < num16; m++)
-							{
-								int num17 = 1;
-								if (slot2.recipeExecuteData.requireCounts != null && m < slot2.recipeExecuteData.requireCounts.Length)
-								{
-									num17 = slot2.recipeExecuteData.requireCounts[m];
-								}
-								int id2 = slot2.recipeExecuteData.requires[m];
-								ItemProto itemProto4 = LDB.items.Select(id2);
-								stringBuilder2.AppendFormat("  {0}  {1}/{2}\n", (itemProto4 != null) ? itemProto4.name : id2.ToString(), slot2.served[m], num17);
-							}
+							_prodIcons[l].gameObject.SetActive(false);
 						}
-						if (slot2.recipeExecuteData != null && slot2.produced != null && slot2.recipeExecuteData.products != null)
-						{
-							stringBuilder2.Append("产物：\n");
-							int num18 = Mathf.Min(slot2.recipeExecuteData.products.Length, slot2.produced.Length);
-							for (int n = 0; n < num18; n++)
-							{
-								int id3 = slot2.recipeExecuteData.products[n];
-								int num19 = 1;
-								if (slot2.recipeExecuteData.productCounts != null && n < slot2.recipeExecuteData.productCounts.Length)
-								{
-									num19 = slot2.recipeExecuteData.productCounts[n];
-								}
-								ItemProto itemProto5 = LDB.items.Select(id3);
-								stringBuilder2.AppendFormat("  {0}\n    ×{1}/批（槽内 {2}）\n", (itemProto5 != null) ? itemProto5.name : id3.ToString(), num19, slot2.produced[n]);
-							}
-						}
-						detailText.text = stringBuilder2.ToString();
 					}
-					else
-					{
-						detailText.text = "该槽位没有配方";
-					}
-					detailPanel.gameObject.SetActive(value: true);
 				}
+				SetText(_prodCounts[l], "×" + _prodCountVals[l]);
+				SetTone(_prodCounts[l], ToneBody);
+				ApplyTileCardState(_prodCards, _prodCardState, l, true);
 			}
-			string stateInfo = "左键单击槽位选择配方，右键单击槽位可显示原版制造台UI\n取放物品请点右上角「仓库」按钮，打开原版 60 格仓库界面";
-			stateText.text = stateInfo;
-			if (Input.GetKeyDown(KeyCode.Escape))
-			{
-				Close();
-			}
+		}
+
+		private static bool powerConsumerPoolValid(PowerSystem powerSystem, int powerConId)
+		{
+			return powerSystem.consumerPool != null && powerConId < powerSystem.consumerPool.Length && powerSystem.netPool != null;
 		}
 
 		private static string Truncate(string s, int max)

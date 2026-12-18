@@ -38,30 +38,12 @@ internal static class Patches
 
 	private static int signForceSamples;
 
-	[HarmonyPatch(typeof(UIGame), "_OnCreate")]
-	[HarmonyPostfix]
-	public static void UIGame_OnCreate()
-	{
-		try
-		{
-			HubWindow.EnsureCreated();
-		}
-		catch (Exception ex)
-		{
-			Plugin.Log.LogError("创建枢纽窗口失败：" + ex);
-		}
-	}
-
 	[HarmonyPatch(typeof(UIGame), "_OnUpdate")]
 	[HarmonyPostfix]
 	public static void UIGame_OnUpdate()
 	{
 		try
 		{
-			if ((Object)(object)HubWindow.Instance == (Object)null)
-			{
-				HubWindow.EnsureCreated();
-			}
 			HubWindow.Tick();
 			ProcessPendingTakeover();
 			if (HotTune.TickEnabled)
@@ -211,7 +193,7 @@ internal static class Patches
 		}
 	}
 
-	/// <summary>「仓库」按钮会 shut 掉自绘窗，原版仓库窗关掉后把枢纽窗开回来（见 HubWindow.OnVanillaStorageClosed）。</summary>
+	/// <summary>「仓库」按钮打开原版仓库窗期间由枢纽窗常驻；原版仓库窗关闭时清理常驻标记。</summary>
 	[HarmonyPatch(typeof(UIStorageWindow), "_OnClose")]
 	[HarmonyPostfix]
 	public static void UIStorageWindow_OnClose_Postfix()
