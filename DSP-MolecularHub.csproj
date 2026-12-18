@@ -5,15 +5,15 @@
     <AssemblyName>DSP-MolecularHub</AssemblyName>
     <RootNamespace>DSPMolecularHub</RootNamespace>
 
-    <Version>0.2.2</Version>
-    <AssemblyVersion>0.2.2.0</AssemblyVersion>
-    <FileVersion>0.2.2.0</FileVersion>
-    <InformationalVersion>0.2.2</InformationalVersion>
+    <Version>0.3.0</Version>
+    <AssemblyVersion>0.3.0.0</AssemblyVersion>
+    <FileVersion>0.3.0.0</FileVersion>
+    <InformationalVersion>0.3.0</InformationalVersion>
 
     <Company>DSP-MolecularHub</Company>
     <Product>DSP-MolecularHub</Product>
     <AssemblyTitle>DSP-MolecularHub</AssemblyTitle>
-    <Description>分子装配枢纽 — 仓库化：60 格原生仓库 + 8 个脱离实体的配方槽 + 格子分配器 + 分拣器 needs 广告</Description>
+    <Description>分子装配枢纽 — DSPCore 0.2.0 原生重构：60 格原生仓库 + 8 个脱离实体的配方槽 + 格子分配器 + DSPCore 组件存档/蓝图参数/选项页</Description>
 
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -26,23 +26,48 @@
     <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
   </PropertyGroup>
 
-  <!-- 游戏安装目录：UnityEngine 各模块运行时程序集从这里引用（与 NuGet 包中的 Assembly-CSharp 配套） -->
   <PropertyGroup>
+    <!-- 游戏目录：优先命令行/环境变量 DSPGameDir，其次按本机常见 Steam 库位置探测。 -->
+    <DSPGameDir Condition="'$(DSPGameDir)' == '' AND Exists('C:\Games\Steam\steamapps\common\Dyson Sphere Program\DSPGAME_Data\Managed')">C:\Games\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
+    <DSPGameDir Condition="'$(DSPGameDir)' == '' AND Exists('D:\Steam\steamapps\common\Dyson Sphere Program\DSPGAME_Data\Managed')">D:\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
     <DSPGameDir Condition="'$(DSPGameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
     <DSPManagedDir>$(DSPGameDir)\DSPGAME_Data\Managed</DSPManagedDir>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="BepInEx.Analyzers" Version="1.0.8" PrivateAssets="all" />
-    <PackageReference Include="BepInEx.Core" Version="5.4.21" />
     <PackageReference Include="BepInEx.PluginInfoProps" Version="1.1.0" PrivateAssets="all" />
     <PackageReference Include="DysonSphereProgram.GameLibs" Version="0.10.35.29088-r.0" PrivateAssets="all" ExcludeAssets="runtime" />
-    <PackageReference Include="DysonSphereProgram.Modding.CommonAPI" Version="1.6.5" ExcludeAssets="runtime" />
-    <PackageReference Include="HarmonyX" Version="2.7.0" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.2" PrivateAssets="all" />
   </ItemGroup>
 
-  <!-- UnityEngine 模块直接从游戏 Managed 目录引用；Assembly-CSharp / UnityEngine.UI 由 GameLibs 包提供，避免重复引用 -->
+  <!-- 离线测试工程不属于模组程序集；refs 只放开发期引用。 -->
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+    <Compile Remove="refs\**\*.cs" />
+    <None Include="refs\DSPCore.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- DSPCore 0.2.0 作者侧引用（官方包 plugins/DSPCore/DSPCore.dll，SHA256 C012B06B...2BCB2）。
+         仅编译引用、Private=false；DSPCore 由玩家作为独立前置安装，绝不随本模组发布。 -->
+    <Reference Include="DSPCore">
+      <HintPath>$(MSBuildThisFileDirectory)refs\DSPCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- 与 DSPCore 0.2.0 的二进制基线一致：直接引用 BepInEx 5.4.17 随附运行时程序集，
+         不再引入 BepInEx.Core 5.4.21 / HarmonyX 2.7 NuGet。 -->
+    <Reference Include="BepInEx">
+      <HintPath>$(DSPGameDir)\BepInEx\core\BepInEx.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(DSPGameDir)\BepInEx\core\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- UnityEngine 模块直接从游戏 Managed 目录引用；Assembly-CSharp / UnityEngine.UI 由 GameLibs 包提供。 -->
   <ItemGroup Condition="Exists('$(DSPManagedDir)')">
     <Reference Include="$(DSPManagedDir)\UnityEngine*.dll" Exclude="$(DSPManagedDir)\UnityEngine.UI.dll" Private="false" />
   </ItemGroup>

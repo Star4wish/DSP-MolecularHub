@@ -6,7 +6,7 @@ using System.Text;
 namespace DSPMolecularHub
 {
 	/// <summary>
-	/// 全局调试总闸（由 hot-tune.txt 的 debug=1 控制，热重载生效）。
+	/// 全局调试总闸（由 DSPCore Options 的 Diagnostics/debug 控制，修改后即时生效）。
 	/// 打开后：周期把每台枢纽的内部状态写成 JSON 快照，供游戏外/外部工具（含 IcarusII 桥）读取。
 	/// 这是后续 P1–P5 开发时的主要观测手段，不要在正式版里默认打开。
 	/// </summary>

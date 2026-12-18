@@ -6,7 +6,7 @@ namespace DSPMolecularHub
 {
 	/// <summary>
 	/// P4：枢纽仓库复用了原版 60 格 UI，但筛选/禁用/整理按钮会破坏 P2 的分配表（原版筛选按钮会清 type + 全部 filter）。
-	/// 这里拦截这几个入口：目标是枢纽仓库时默认禁止（hot-tune.txt debug=1 可临时放行）。
+	/// 这里拦截这几个入口：目标是枢纽仓库时默认禁止（DSPCore Options 的 Diagnostics/debug=true 可临时放行）。
 	/// </summary>
 	[HarmonyPatch]
 	internal static class StorageWindowGuardPatch

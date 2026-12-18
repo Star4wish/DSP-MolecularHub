@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-18
+
+**DSPCore 0.2.0 原生重构（框架迁移，不改变仓库化玩法）**。
+
+- **入口/依赖**：`[BepInDependency(DSPCorePlugin.PluginGuid)]` + `DspCore.Bind(this)`；manifest 只保留 `xiaoye97-BepInEx-5.4.17` 与 `DSPModding-DSPCore-0.2.0`；csproj 删除 BepInEx.Core 5.4.21 / HarmonyX 2.7 / CommonAPI / LDBTool NuGet，改引用游戏内 BepInEx 5.4.17 + 0Harmony 2.5.5 及 dev-only `refs/DSPCore.dll`（`Private=false`）。移除 `CommonAPISubmoduleDependency`、`ProtoRegistry.StartModLoad/onLoadingFinished`、`LocalizationModule` 与 CommonAPI 兼容垫片。
+- **原型/本地化**：物品/模型/配方/科技改由 `ProtoPhaseContext.CloneBuilding/CreateRecipe/CreateTech` 构建（稳定键 `molecular-hub`、`molecular-hub-recipe`、`molecular-hub-tech`，首选物品 6007 / 模型 1451 / 配方 163 / 科技 1993；旧 666 已占用，运行期始终读取实际 ID）；显式注册 DSPCore 原生分页 `molecular-assembly-hub`，物品与配方使用第4行第5格（独立槽3为 `GridIndex=3405`，与 Photon 同场槽4为 `4405`，均避开 MechanicalDawn 生成配方的格位）；原版 Mk.IV 图标经 `Icons.BindToProto` 绑定（不用会解析到模组目录的 `.Icon` 路径），文案改 `mod.Text`（zh-CN/en-US）；属性「1x8」保留 `ItemProto.GetPropValue` 后置补丁，物品图标仍生成青金染色并在 `DataPostLoad` 应用。
+- **配置/生命周期**：`Common/HotTune.cs` 的 txt 轮询删除，改为 `Common/ModConfig.cs` 的 DSPCore `OptionsSection`/`OptionEntry`（`General`、`Compatibility` 显示在模组设置页；`Diagnostics` 托管调试项）。`BaseUnityPlugin.Update` 改为 `Lifecycle.OnUpdate`；退出清理、读档前/后、新游戏走 `Lifecycle.OnDestroyed/OnBeforeLoad/OnAfterLoad/OnNewGame`；游戏钩子经 `Mod.Patch` 登记。
+- **组件与存档**：`HubComponent : DSPCore.CoreFactoryComponent`，由 `Mod.ComponentForItem<HubComponent>` 自动挂载；覆写 `OnAdded/OnRemoved/Export/Import/IntoOtherSave`。单枢纽 schema v1 二进制存入 DSPCore `.dspcore` 侧车的 `DSPCore.EntityLifecycle` 块，保存配方、槽池下标、8×8 喂入等级。删除 `HubSaveStore`（`MHUBTRL1` 尾块与手写 GameSave Harmony），删除 PlanetFactory 落地/拆除/Import 三对旧生命周期钩子。**旧 0.2.x 存档不迁移。**
+- **蓝图复制/粘贴**：`HubCopyPaste` 改用 DSPCore `BuildingParameterDescriptor` + `BuildingParameterRegistry.Register`（块 `org.xcm.dsp.molecularhub.blueprint.recipes`，v1 载荷 = 版本 + 8 配方；`RemapIds` 映射配方 ID）；原 `BuildingParameters.content` 的 `MHUB1:` 文本协议、8 个搬运补丁与旧蓝图兼容移除，只保留两条提示文案 postfix。
+- **验证**：Release 构建 0 警告 / 0 错误（最终 DLL 167,424 B，SHA256 `C9D89D94…D2E68CC`）；`tools/verify-migration.ps1` 离线守卫 77 项 + `tests/HubStateCodec.Tests` 18 项通过。隔离干净游戏中使用 DSPCore 原生 MechanicalDawn 测试驱动真实新开 64 星档、放置枢纽（实体1/物品6007/模型1451），DSPCore 自动挂载 `HubComponent`；真实保存为 `.dsv` + `.dspcore` 后停游重启，从磁盘恢复槽位配方1、喂入等级7、突变进度123（2级）、星球103实体1品质点7，组件载荷336 B；整个重启日志无 Error/Fatal、四仓代码路径无 Warning。**长期生产、拆除、蓝图交互与完整 UI 仍未逐项实机回归**，范围见 `MIGRATION.md`。
+
 ## 0.2.2 — 2026-11-22
 
 **修复「饱合枢纽存读档后新入仓产物丢品质点数」（用户实机报告，dspqsnew 两台枢纽复现）**。排查结论见 `开发文档\品质点数-存读档丢失-排查结论.md`：丢点**不在存档层**——原版 `AssemblerComponent.Export` v6 会把槽位 `served/incServed/produced/recipeId` 全写进 `.dsv`，读档后与存档前逐字节一致；真正丢的是本 MOD 0.2.1 引入的「喂入流等级快照」（纯运行时字段）。本版按 A/B/C 三组修复：

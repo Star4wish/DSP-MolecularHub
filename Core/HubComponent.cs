@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 namespace DSPMolecularHub
 {
-	internal sealed partial class HubComponent
+	internal sealed partial class HubComponent : DSPCore.CoreFactoryComponent
 	{
 		public int entityId;
 
@@ -53,9 +53,6 @@ namespace DSPMolecularHub
 		private int hubNormFrame = -1;
 
 		private int hubNormErrorCount;
-
-
-		public PlanetFactory Factory => factory;
 
 
 		public int ExternalInputTypeCount => uiExternalInputCount;

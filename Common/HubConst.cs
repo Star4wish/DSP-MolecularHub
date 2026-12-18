@@ -11,22 +11,34 @@ namespace DSPMolecularHub
 
 		public const string NAME = "Molecular Assembly Hub";
 
-		public const string VERSION = "0.2.2";
+		public const string VERSION = "0.3.0";
 
 		// BepInPlugin 的版本号必须是合法 System.Version 格式（不能带 -p0 之类的后缀），否则 BepInEx 会跳过整个插件类型。
-		public const string PluginVersion = "0.2.2";
+		public const string PluginVersion = "0.3.0";
 
-		public const string BuildStamp = "v0.2.2-feedpersist";
+		public const string BuildStamp = "v0.3.0-dspcore";
 
 		public static int RuntimeItemId = 6007;
 
 		public static int RuntimeRecipeId = 163;
 
+		/// <summary>运行期解析后的模型 ID。首选 1451（旧 666 已被原版占用，DSPCore 在干净基线自动分配 1451）；所有查找都用这里的实际值。</summary>
+		public static int RuntimeModelId = 1451;
+
+		// DSPCore 稳定键（只写一次，跨重排保持身份）。
+		public const string StableItemKey = "molecular-hub";
+
+		public const string StableRecipeKey = "molecular-hub-recipe";
+
+		public const string StableTechKey = "molecular-hub-tech";
+
+		public const string BlueprintBlockId = GUID + ".blueprint.recipes";
+
 		public const string KEYWORD = "molecularhub";
 
 		public const int ItemId = 6007;
 
-		public const int ModelId = 666;
+		public const int ModelId = 1451;
 
 		public const int RecipeId = 163;
 
@@ -111,6 +123,12 @@ namespace DSPMolecularHub
 		public const int CopyPayloadMaxRecipeId = 1000000;
 
 		public const string CopyPasteTuneKey = "copypaste";
+
+		public const string TabId = "molecular-assembly-hub";
+
+		public const string TabIconId = GUID + ".icon.tab.molecular-hub";
+
+		public static DSPCore.TabSlot RuntimeTab;
 
 		public const string CopyTipKey = "molecularHubCopyMessage";
 

@@ -1,38 +1,131 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using DSPCore;
 
 namespace DSPMolecularHub
 {
+	/// <summary>
+	/// 枢纽运行期索引。权威状态是 DSPCore 的 CoreFactoryComponent（HubComponent），
+	/// 由 DSPCore.EntityLifecycle 自动挂载、持久化与移除；这里只维护按工厂/实体的稀疏镜像供 UI、
+	/// 分配器与分拣器逻辑快速遍历，不再负责创建组件或写存档尾块。
+	/// </summary>
 	internal static class HubRegistry
 	{
-		[Serializable]
-		internal class HubSave
-		{
-			public int entityId;
-
-			public int[] recipes = new int[0];
-
-			/// <summary>0.2.0 实机回归修复：记录 8 个配方槽在 assemblerPool 里的池下标，读档时优先按它重连，避免槽位重连失败导致配方丢失。</summary>
-			public int[] slotPoolIds = new int[0];
-
-			/// <summary>0.2.2：8 槽 × 8 输入的喂入等级快照（-1 = 未知）。不存这个的话，读档后
-			/// 槽位已满料、喂料器不再补料，饱和槽位推回仓库的积压产物会按 0 点入仓。</summary>
-			public int[] feedLevels = new int[0];
-
-			public int[] busItems = new int[0];
-
-			public int[] busCounts = new int[0];
-		}
-
 		private static readonly Dictionary<PlanetFactory, Dictionary<int, HubComponent>> byFactory = new Dictionary<PlanetFactory, Dictionary<int, HubComponent>>();
 
 		private static readonly List<HubComponent> all = new List<HubComponent>();
 
-		private static readonly List<int> pendingRemoval = new List<int>();
-
 		public static List<HubComponent> All => all;
 
+		internal static void HandleComponentAdded(HubComponent hub)
+		{
+			if (hub == null)
+			{
+				return;
+			}
+			PlanetFactory factory = hub.Factory;
+			int id = hub.EntityId;
+			if (factory == null || id <= 0)
+			{
+				Plugin.Log.LogError("DSPCore 枢纽组件上下文无效：factory=" + (factory != null) + " entity=" + id);
+				return;
+			}
+			hub.entityId = id;
+			Register(hub);
+			try
+			{
+				hub.CompleteInitialization();
+			}
+			catch (Exception ex)
+			{
+				Plugin.Log.LogError("枢纽 DSPCore 组件初始化异常（实体 " + id + "）：" + ex);
+			}
+			try
+			{
+				InserterNeeds.MarkHub(factory, id);
+			}
+			catch (Exception ex2)
+			{
+				Plugin.Log.LogWarning("登记枢纽 needs 注入失败（实体 " + id + "）：" + ex2.Message);
+			}
+		}
+
+		internal static void HandleComponentRemoved(HubComponent hub)
+		{
+			if (hub == null)
+			{
+				return;
+			}
+			PlanetFactory factory = hub.Factory;
+			int id = hub.EntityId > 0 ? hub.EntityId : hub.entityId;
+			try
+			{
+				// 旧版拆除逻辑：退还槽位/仓库物品，回收游离装配组件。
+				hub.OnRemoved(factory);
+			}
+			catch (Exception ex)
+			{
+				Plugin.Log.LogError("枢纽 DSPCore 组件拆除异常（实体 " + id + "）：" + ex);
+			}
+			try
+			{
+				hub.ClearImportedState();
+			}
+			catch
+			{
+			}
+			RemoveFromIndex(hub, factory, id);
+			try
+			{
+				InserterNeeds.UnmarkHub(factory, id);
+			}
+			catch (Exception ex2)
+			{
+				Plugin.Log.LogWarning("注销枢纽 needs 注入失败（实体 " + id + "）：" + ex2.Message);
+			}
+		}
+
+		private static void Register(HubComponent hub)
+		{
+			PlanetFactory factory = hub.Factory;
+			int id = hub.entityId;
+			if (factory == null || id <= 0)
+			{
+				return;
+			}
+			if (!byFactory.TryGetValue(factory, out Dictionary<int, HubComponent> value) || value == null)
+			{
+				value = new Dictionary<int, HubComponent>();
+				byFactory[factory] = value;
+			}
+			if (value.TryGetValue(id, out HubComponent existing) && existing != null && !ReferenceEquals(existing, hub))
+			{
+				all.Remove(existing);
+			}
+			value[id] = hub;
+			if (!all.Contains(hub))
+			{
+				all.Add(hub);
+			}
+		}
+
+		private static void RemoveFromIndex(HubComponent hub, PlanetFactory factory, int entityId)
+		{
+			if (factory != null && byFactory.TryGetValue(factory, out Dictionary<int, HubComponent> value) && value != null)
+			{
+				if (value.TryGetValue(entityId, out HubComponent mapped) && ReferenceEquals(mapped, hub))
+				{
+					value.Remove(entityId);
+				}
+				if (value.Count == 0)
+				{
+					byFactory.Remove(factory);
+				}
+			}
+			all.Remove(hub);
+		}
+
+		/// <summary>找存活枢纽；缺失时只从 DSPCore 组件注册表取回，绝不再手工 new 一个旁路组件。</summary>
 		public static void BindEntityNeedsAll()
 		{
 			for (int num = all.Count - 1; num >= 0; num--)
@@ -44,218 +137,8 @@ namespace DSPMolecularHub
 					{
 						DropQuiet(hubComponent);
 					}
-					else
-					{
-						
-					}
 				}
 			}
-		}
-
-		public static int CleanupOrphanAssemblers(PlanetFactory factory)
-		{
-			if (factory == null || factory.factorySystem == null || factory.entityPool == null)
-			{
-				return 0;
-			}
-			FactorySystem factorySystem = factory.factorySystem;
-			if (factorySystem.assemblerPool == null)
-			{
-				return 0;
-			}
-			List<int> list = new List<int>(16);
-			for (int i = 0; i < all.Count; i++)
-			{
-				HubComponent hubComponent = all[i];
-				if (hubComponent == null || hubComponent.Factory != factory)
-				{
-					continue;
-				}
-				for (int j = 0; j < 8; j++)
-				{
-					int slotPoolId = hubComponent.GetSlotPoolId(j);
-					if (slotPoolId > 0)
-					{
-						list.Add(slotPoolId);
-					}
-				}
-				int interfacePoolId = hubComponent.InterfacePoolId;
-				if (interfacePoolId > 0)
-				{
-					list.Add(interfacePoolId);
-				}
-			}
-			int num = 0;
-			int num2 = Math.Min(factorySystem.assemblerCursor, factorySystem.assemblerPool.Length);
-			for (int k = 1; k < num2; k++)
-			{
-				AssemblerComponent assemblerComponent = factorySystem.assemblerPool[k];
-				if (assemblerComponent.id == k && !list.Contains(k))
-				{
-					int entityId = assemblerComponent.entityId;
-					if (assemblerComponent.recipeId > 0 && entityId <= 0)
-					{
-						// 0.2.0 实机回归修复：带配方的「脱离实体」槽位不再当孤儿删掉——此前这一步会把玩家配方一起删了。
-						Plugin.Log.LogDebug($"[cleanup] 保留带配方的游离装配组件：池 {k} recipe={assemblerComponent.recipeId}（等枢纽重连）");
-						continue;
-					}
-					if ((entityId <= 0 || entityId >= factory.entityPool.Length || factory.entityPool[entityId].id <= 0 || factory.entityPool[entityId].assemblerId != k) && (entityId <= 0 || entityId >= factory.entityPool.Length || factory.entityPool[entityId].id <= 0 || factory.entityPool[entityId].protoId != HubConst.RuntimeItemId || FindByEntity(factory, entityId) != null))
-					{
-						int num3 = ((entityId > 0 && entityId < factory.entityPool.Length) ? factory.entityPool[entityId].protoId : (-1));
-						int recipeId = assemblerComponent.recipeId;
-						factorySystem.RemoveAssemblerComponent(k);
-						num++;
-						Plugin.Log.LogDebug($"[cleanup] 删除孤儿装配组件：池 {k} entityId={entityId} proto={num3} recipe={recipeId}（实体并不拥有它，旧版 bug 遗留）");
-					}
-				}
-			}
-			if (num > 0)
-			{
-				Plugin.Log.LogWarning($"[cleanup] 本次共删除 {num} 个孤儿装配组件（它们此前把标志/生产统计写到错误实体上）。");
-			}
-			return num;
-		}
-
-		public static int CleanupDanglingComponents(PlanetFactory factory)
-		{
-			if (factory == null || factory.factorySystem == null || factory.entityPool == null)
-			{
-				return 0;
-			}
-			FactorySystem factorySystem = factory.factorySystem;
-			if (factorySystem.assemblerPool == null)
-			{
-				return 0;
-			}
-			int num = 0;
-			int num2 = Math.Min(factorySystem.assemblerCursor, factorySystem.assemblerPool.Length);
-			for (int i = 1; i < num2; i++)
-			{
-				AssemblerComponent assemblerComponent = factorySystem.assemblerPool[i];
-				if (assemblerComponent.id != i)
-				{
-					continue;
-				}
-				int entityId = assemblerComponent.entityId;
-				if (entityId > 0 && entityId < factory.entityPool.Length && factory.entityPool[entityId].id > 0 && factory.entityPool[entityId].assemblerId != i)
-				{
-					bool flag;
-					try
-					{
-						ItemProto itemProto = LDB.items.Select(factory.entityPool[entityId].protoId);
-						flag = itemProto != null && itemProto.ID == HubConst.RuntimeItemId;
-					}
-					catch
-					{
-						flag = false;
-					}
-					if (!flag)
-					{
-						factorySystem.RemoveAssemblerComponent(i);
-						num++;
-					}
-				}
-			}
-			if (num > 0)
-			{
-				Plugin.Log.LogWarning($"[cleanup] 清理了 {num} 个挂在非枢纽实体上的残留装配组件（旧版拆除 bug 遗留）。");
-			}
-			return num;
-		}
-
-		public static int CleanupStaleForNewEntity(PlanetFactory factory, int entityId)
-		{
-			if (factory == null || factory.factorySystem == null || factory.entityPool == null)
-			{
-				return 0;
-			}
-			if (entityId <= 0 || entityId >= factory.entityPool.Length)
-			{
-				return 0;
-			}
-			FactorySystem factorySystem = factory.factorySystem;
-			if (factorySystem.assemblerPool == null)
-			{
-				return 0;
-			}
-			int assemblerId = factory.entityPool[entityId].assemblerId;
-			int num = 0;
-			int num2 = Math.Min(factorySystem.assemblerCursor, factorySystem.assemblerPool.Length);
-			for (int i = 1; i < num2; i++)
-			{
-				AssemblerComponent a = factorySystem.assemblerPool[i];
-				if (a.id != i || a.entityId != entityId || i == assemblerId || IsOwnedByLiveHub(factory, i))
-				{
-					continue;
-				}
-				Player mainPlayer = GameMain.mainPlayer;
-				if (mainPlayer != null && (a.recipeId > 0 || a.time > 0 || HasStock(a)))
-				{
-					try
-					{
-						factorySystem.TakeBackItems_Assembler(mainPlayer, i);
-					}
-					catch
-					{
-					}
-				}
-				factorySystem.RemoveAssemblerComponent(i);
-				num++;
-			}
-			if (num > 0)
-			{
-				Plugin.Log.LogWarning($"[cleanup] 新枢纽（实体 {entityId}）落地前清理了 {num} 个同 id 残留装配组件（旧版拆除 bug 遗留，避免继承配方/材料）。");
-			}
-			return num;
-		}
-
-		private static bool HasStock(AssemblerComponent a)
-		{
-			if (!AnyPositive(a.served) && !AnyPositive(a.incServed))
-			{
-				return AnyPositive(a.produced);
-			}
-			return true;
-		}
-
-		private static bool AnyPositive(int[] arr)
-		{
-			if (arr == null)
-			{
-				return false;
-			}
-			for (int i = 0; i < arr.Length; i++)
-			{
-				if (arr[i] > 0)
-				{
-					return true;
-				}
-			}
-			return false;
-		}
-
-		private static bool IsOwnedByLiveHub(PlanetFactory factory, int poolId)
-		{
-			for (int i = 0; i < all.Count; i++)
-			{
-				HubComponent hubComponent = all[i];
-				if (hubComponent == null || hubComponent.Factory != factory)
-				{
-					continue;
-				}
-				for (int j = 0; j < 8; j++)
-				{
-					if (hubComponent.GetSlotPoolId(j) == poolId)
-					{
-						return true;
-					}
-				}
-				if (hubComponent.InterfacePoolId == poolId)
-				{
-					return true;
-				}
-			}
-			return false;
 		}
 
 		public static void DropQuiet(HubComponent hub)
@@ -263,12 +146,15 @@ namespace DSPMolecularHub
 			if (hub != null)
 			{
 				PlanetFactory factory = hub.Factory;
-				if (factory != null && byFactory.TryGetValue(factory, out var value) && value.TryGetValue(hub.entityId, out var value2) && value2 == hub)
+				int id = hub.entityId;
+				RemoveFromIndex(hub, factory, id);
+				try
 				{
-					value.Remove(hub.entityId);
+					InserterNeeds.UnmarkHub(factory, id);
 				}
-				all.Remove(hub);
-				InserterNeeds.UnmarkHub(factory, hub.entityId);
+				catch
+				{
+				}
 			}
 		}
 
@@ -309,14 +195,15 @@ namespace DSPMolecularHub
 			{
 				return null;
 			}
-			if (byFactory.TryGetValue(factory, out var value) && value.TryGetValue(entityId, out var value2) && value2 != null)
+			if (byFactory.TryGetValue(factory, out Dictionary<int, HubComponent> value) && value.TryGetValue(entityId, out HubComponent hub) && hub != null)
 			{
-				if (value2.IsAlive())
+				if (hub.IsAlive())
 				{
-					return value2;
+					return hub;
 				}
 				value.Remove(entityId);
-				all.Remove(value2);
+				all.Remove(hub);
+				InserterNeeds.UnmarkHub(factory, entityId);
 			}
 			if (!IsHubBuilding(factory, entityId))
 			{
@@ -332,29 +219,32 @@ namespace DSPMolecularHub
 
 		public static bool IsHubBuilding(PlanetFactory factory, int entityId)
 		{
-			ItemProto itemProto = LDB.items.Select(factory.entityPool[entityId].protoId);
-			if (itemProto != null)
+			try
 			{
-				return itemProto.ID == HubConst.RuntimeItemId;
+				if (factory == null || factory.entityPool == null || entityId <= 0 || entityId >= factory.entityPool.Length)
+				{
+					return false;
+				}
+				if (factory.entityPool[entityId].id != entityId)
+				{
+					return false;
+				}
+				ItemProto itemProto = LDB.items.Select(factory.entityPool[entityId].protoId);
+				return itemProto != null && itemProto.ID == HubConst.RuntimeItemId;
 			}
-			return false;
+			catch
+			{
+				return false;
+			}
 		}
 
+		/// <summary>
+		/// 取回 DSPCore 自动挂载的枢纽组件。读档时组件由 DSPCore.EntityLifecycle.Import 创建并恢复；
+		/// 旧版 .dsv 尾块存档没有该组件（明确不迁移），原版仓库建筑保持普通仓库行为。
+		/// </summary>
 		public static HubComponent EnsureHub(PlanetFactory factory, int entityId)
 		{
 			if (factory == null || entityId <= 0)
-			{
-				return null;
-			}
-			if (factory.entityPool == null || entityId >= factory.entityPool.Length)
-			{
-				return null;
-			}
-			if (factory.entityPool[entityId].id <= 0)
-			{
-				return null;
-			}
-			if (factory.factorySystem == null)
 			{
 				return null;
 			}
@@ -362,60 +252,36 @@ namespace DSPMolecularHub
 			{
 				return null;
 			}
-			if (!byFactory.TryGetValue(factory, out var value))
+			if (!DSPCore.Components.TryGet<HubComponent>(factory, entityId, out HubComponent hub) || hub == null)
 			{
-				value = new Dictionary<int, HubComponent>();
-				byFactory[factory] = value;
+				return null;
 			}
-			if (value.TryGetValue(entityId, out var value2) && value2 != null)
+			hub.entityId = entityId;
+			if (byFactory.TryGetValue(factory, out Dictionary<int, HubComponent> value) && value.TryGetValue(entityId, out HubComponent mapped) && ReferenceEquals(mapped, hub))
 			{
-				if (value2.IsAlive())
-				{
-					return value2;
-				}
-				value.Remove(entityId);
-				all.Remove(value2);
+				return hub;
 			}
-			value2 = new HubComponent();
-			value2.entityId = entityId;
-			value[entityId] = value2;
+			if (!hub.IsAlive())
+			{
+				RemoveFromIndex(hub, factory, entityId);
+				return null;
+			}
+			Register(hub);
+			// UI 关闭时可能清过运行期镜像（例如 UIRoot.CloseGameUI），重新接回后补登记 needs。
 			try
 			{
-				value2.Init(factory);
+				InserterNeeds.MarkHub(factory, entityId);
 			}
 			catch (Exception ex)
 			{
-				Plugin.Log.LogError("枢纽初始化异常：" + ex);
+				Plugin.Log.LogWarning("重新登记枢纽 needs 注入失败（实体 " + entityId + "）：" + ex.Message);
 			}
-			if (!all.Contains(value2))
-			{
-				all.Add(value2);
-			}
-			InserterNeeds.MarkHub(factory, entityId);
-			return value2;
-		}
-
-		public static void RemoveEntity(PlanetFactory factory, int entityId)
-		{
-			if (factory != null && byFactory.TryGetValue(factory, out var value) && value.TryGetValue(entityId, out var value2) && value2 != null)
-			{
-				try
-				{
-					value2.OnRemoved(factory);
-				}
-				catch (Exception ex)
-				{
-					Plugin.Log.LogError("枢纽拆除异常：" + ex);
-				}
-				value.Remove(entityId);
-				all.Remove(value2);
-				InserterNeeds.UnmarkHub(factory, entityId);
-			}
+			return hub;
 		}
 
 		public static void ClearFactory(PlanetFactory factory)
 		{
-			if (factory == null || !byFactory.TryGetValue(factory, out var value))
+			if (factory == null || !byFactory.TryGetValue(factory, out Dictionary<int, HubComponent> value) || value == null)
 			{
 				return;
 			}
@@ -434,6 +300,10 @@ namespace DSPMolecularHub
 		{
 			foreach (KeyValuePair<PlanetFactory, Dictionary<int, HubComponent>> item in byFactory)
 			{
+				if (item.Value == null)
+				{
+					continue;
+				}
 				foreach (KeyValuePair<int, HubComponent> item2 in item.Value)
 				{
 					if (item2.Value != null)
@@ -449,140 +319,11 @@ namespace DSPMolecularHub
 
 		public static int CountIn(PlanetFactory factory)
 		{
-			if (factory == null || !byFactory.TryGetValue(factory, out var value))
+			if (factory == null || !byFactory.TryGetValue(factory, out Dictionary<int, HubComponent> value) || value == null)
 			{
 				return 0;
 			}
 			return value.Count;
-		}
-
-		private static string KeyFor(int planetIndex)
-		{
-			try
-			{
-				return "seed" + ((GameMain.data != null && GameMain.data.gameDesc != null) ? GameMain.data.gameDesc.galaxySeed : 0) + "-planet" + planetIndex;
-			}
-			catch
-			{
-			}
-			return "default";
-		}
-
-		private static int PlanetIndexOf(PlanetFactory factory)
-		{
-			try
-			{
-				return (factory != null && factory.planet != null) ? factory.planet.index : (-1);
-			}
-			catch
-			{
-				return -1;
-			}
-		}
-
-		public static void Save(PlanetFactory factory, string saveFilePath)
-		{
-			try
-			{
-				if (factory == null)
-				{
-					return;
-				}
-				int num = PlanetIndexOf(factory);
-				string text = KeyFor(num);
-				// 0.2.0 实机回归修复：存档前先扫描全工厂，把没点开过的枢纽也登记进来，否则它们的配方会漏存。
-				if (factory.entityPool != null && factory.factorySystem != null)
-				{
-					int num3 = Math.Min(factory.entityCursor, factory.entityPool.Length);
-					for (int i = 1; i < num3; i++)
-					{
-						if (factory.entityPool[i].id == i && factory.entityPool[i].protoId == HubConst.RuntimeItemId)
-						{
-							EnsureHub(factory, i);
-						}
-					}
-				}
-				List<HubSave> list = new List<HubSave>();
-				if (byFactory.TryGetValue(factory, out var value) && value != null)
-				{
-					foreach (KeyValuePair<int, HubComponent> item in value)
-					{
-						HubComponent value2 = item.Value;
-						if (value2 != null)
-						{
-							HubSave hubSave = new HubSave();
-							hubSave.entityId = item.Key;
-							hubSave.recipes = value2.ExportRecipes();
-							hubSave.slotPoolIds = value2.ExportSlotPoolIds();
-							hubSave.feedLevels = value2.ExportSlotFeedLevels();
-							hubSave.busItems = new int[0]; hubSave.busCounts = new int[0];
-							list.Add(hubSave);
-						}
-					}
-				}
-				bool flag = false;
-				if (!string.IsNullOrEmpty(saveFilePath))
-				{
-					HubSaveStore.PlanetSection planetSection = new HubSaveStore.PlanetSection();
-					planetSection.planetIndex = num;
-					planetSection.key = text;
-					planetSection.hubs = list;
-					flag = HubSaveStore.SaveTrailer(saveFilePath, planetSection);
-				}
-				Plugin.Log.LogDebug(string.Format("枢纽存档已写入（{0} 台，planet={1}，key={2}，存档附加数据={3}）。", list.Count, num, text, flag ? "成功" : "未写入"));
-			}
-			catch (Exception ex)
-			{
-				Plugin.Log.LogError("枢纽存档写入失败：" + ex);
-			}
-		}
-
-		public static void ApplySaved(PlanetFactory factory)
-		{
-			try
-			{
-				if (factory == null)
-				{
-					return;
-				}
-				int num = PlanetIndexOf(factory);
-				HubSaveStore.PlanetSection planetSection = HubSaveStore.PendingSection(num);
-				if (planetSection == null || planetSection.key != KeyFor(num))
-				{
-					return;
-				}
-				List<HubSave> list = planetSection.hubs ?? new List<HubSave>();
-				int num2 = 0;
-				for (int i = 0; i < list.Count; i++)
-				{
-					HubSave hubSave = list[i];
-					if (hubSave != null && hubSave.entityId > 0)
-					{
-						HubComponent hubComponent = EnsureHub(factory, hubSave.entityId);
-						if (hubComponent != null)
-						{
-							hubComponent.AdoptSlotPoolIds(hubSave.slotPoolIds);
-							hubComponent.ImportRecipes(hubSave.recipes);
-							// 0.2.2：恢复喂入等级快照。旧存档没有这个字段（空数组）时保持“未知”，
-							// 由 HubFeeder.SlotInputLevel 从 served/incServed 回退推导。
-							hubComponent.AdoptSlotFeedLevels(hubSave.feedLevels);
-							if (hubSave.busItems != null && hubSave.busCounts != null && hubSave.busItems.Length > 0)
-							{
-								hubComponent.ImportLegacyBus(hubSave.busItems, hubSave.busCounts);
-							}
-							num2++;
-						}
-					}
-				}
-				if (num2 > 0)
-				{
-					Plugin.Log.LogDebug($"已从存档附加数据恢复 {num2} 台配置（planet={num}）。");
-				}
-			}
-			catch (Exception ex)
-			{
-				Plugin.Log.LogError("枢纽存档套用失败：" + ex);
-			}
 		}
 	}
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using UnityEngine;
 
@@ -7,7 +8,7 @@ namespace DSPMolecularHub
 {
 	/// <summary>
 	/// P0 自检：在本地行星上程序化建一台枢纽，然后投料、观察储藏/槽位，把结果写进日志。
-	/// 仅在 hot-tune.txt 里 selftest=1 时启用，用于验证「仓库化」改造第一阶段。
+	/// 仅在 DSPCore Options 的诊断项 selftest=true（默认隐藏）时启用，用于验证「仓库化」改造第一阶段。
 	/// </summary>
 	internal static class HubSelfTest
 	{
@@ -476,9 +477,26 @@ namespace DSPMolecularHub
 				bool flag3 = HubRegistry.IsHubEntity(factory, hubEntity) && !uiGame.storageWindow.active;
 				Log($"[P4-TEST] 接管判定：FindByStorageId 命中={flag2}，原版仓库已关={flag3} → {((flag2 && flag3) ? "通过" : "失败")}");
 				HubWindow.CloseCurrent();
-				// 3) 存档结构 + v2 迁移（纯托管，不碰 UI）
-				HubSaveStore.TrailerFile trailerFile = new HubSaveStore.TrailerFile();
-				Log($"[P4-TEST] 存档结构：新 TrailerFile.version={trailerFile.version} → {((trailerFile.version == 3) ? "通过" : "失败")}");
+				// 3) DSPCore 组件载荷编解码自检（纯托管，不碰 UI / 磁盘）
+				int[] savedRecipes = hubComponent.ExportRecipes();
+				int[] savedSlots = hubComponent.ExportSlotPoolIds();
+				int[] savedFeed = hubComponent.ExportSlotFeedLevels();
+				byte[] blob;
+				using (MemoryStream memory = new MemoryStream())
+				{
+					using (BinaryWriter writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
+					{
+						HubStateCodec.Write(writer, savedRecipes, savedSlots, savedFeed);
+					}
+					blob = memory.ToArray();
+				}
+				bool codecOk;
+				using (BinaryReader reader = new BinaryReader(new MemoryStream(blob, false)))
+				{
+					HubStateCodec.Payload restored = HubStateCodec.Read(reader);
+					codecOk = restored.Version == HubStateCodec.CurrentVersion && SameInts(restored.Recipes, savedRecipes) && SameInts(restored.SlotPoolIds, savedSlots) && SameInts(restored.FeedLevels, savedFeed);
+				}
+				Log($"[P4-TEST] DSPCore 组件存档载荷 schema=v{HubStateCodec.CurrentVersion} bytes={blob.Length} roundtrip={codecOk} → {(codecOk ? "通过" : "失败")}");
 				int num = hubComponent.DebugTotalItems();
 				hubComponent.ImportLegacyBus(new int[1] { 1101 }, new int[1] { 5 });
 				int num2 = hubComponent.DebugTotalItems();
@@ -645,6 +663,22 @@ namespace DSPMolecularHub
 				stringBuilder.Append(array[i]);
 			}
 			return stringBuilder.ToString();
+		}
+
+		private static bool SameInts(int[] a, int[] b)
+		{
+			if (a == null || b == null || a.Length != b.Length)
+			{
+				return false;
+			}
+			for (int i = 0; i < a.Length; i++)
+			{
+				if (a[i] != b[i])
+				{
+					return false;
+				}
+			}
+			return true;
 		}
 
 		private static void Log(string message)
