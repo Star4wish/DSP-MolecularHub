@@ -14,13 +14,11 @@ namespace DSPMolecularHub
 	/// </summary>
 	internal static class HubCopyPaste
 	{
-		private const int PayloadVersion = 1;
+		private const int PayloadVersion = HubCopyPayloadCodec.PayloadVersion;
 
-		private const int RecipeCount = 8;
+		private const int RecipeCount = HubCopyPayloadCodec.RecipeCount;
 
-		private const int PayloadLength = RecipeCount + 1;
-
-		private const int PendingCap = 64;
+		private const int PayloadLength = HubCopyPayloadCodec.PayloadLength;
 
 		private static readonly Dictionary<PlanetFactory, Dictionary<int, int[]>> pending = new Dictionary<PlanetFactory, Dictionary<int, int[]>>();
 
@@ -44,24 +42,31 @@ namespace DSPMolecularHub
 			}
 			try
 			{
-				BuildingParameterDescriptor descriptor = new BuildingParameterDescriptor(
-					blockId: HubConst.BlueprintBlockId,
-					ownerModGuid: mod.Guid,
-					copy: Copy,
-					paste: Paste,
-					canPaste: CanPaste,
-					applyPrebuild: ApplyPrebuild)
-				{
-					// 槽位配方号是原版 RecipeProto ID；分享蓝图到原型编号不同的机器时由 DSPCore 调用重映射。
-					RemapIds = RemapRecipeIds
-				};
-				DspCore.Blueprints.Register(descriptor);
+				mod.RegisterBlueprint(
+					HubConst.BlueprintBlockId,
+					Copy,
+					Paste,
+					options =>
+					{
+						options.CanPaste = CanPaste;
+						options.ApplyPrebuild = ApplyPrebuild;
+						// 槽位配方号是原版 RecipeProto ID；分享蓝图到原型编号不同的机器时由 DSPCore 调用重映射。
+						options.RemapIds = RemapRecipeIds;
+					});
 
 				// 提示文案：DSPCore 没有公开 CopiedTipText/PastedTipText 的定制 API，保留游戏方法级 postfix。
-				Harmony tips = new Harmony(HubConst.GUID + ".blueprint-tips");
-				InstallTip(tips, "CopiedTipText", "Postfix_CopiedTipText");
-				InstallTip(tips, "PastedTipText", "Postfix_PastedTipText");
-				Plugin.Log.LogDebug("[copypaste] DSPCore.Blueprints 已注册块 " + HubConst.BlueprintBlockId + "（v1：8 槽配方）");
+				// H-H3：统一用主 Harmony 实例（Plugin.Harmony），不再自建第二个实例导致 OnDestroyed 漏卸载。
+				Harmony tips = Plugin.Harmony;
+				if (tips == null)
+				{
+					Plugin.Log.LogWarning("[copypaste] 主 Harmony 尚未创建，跳过提示文案补丁");
+				}
+				else
+				{
+					InstallTip(tips, "CopiedTipText", "Postfix_CopiedTipText");
+					InstallTip(tips, "PastedTipText", "Postfix_PastedTipText");
+				}
+				Plugin.Log.LogDebug("[copypaste] DSPCore.RegisterBlueprint 已注册块 " + HubConst.BlueprintBlockId + "（v1：8 槽配方）");
 			}
 			catch (Exception ex)
 			{
@@ -91,43 +96,13 @@ namespace DSPMolecularHub
 
 		internal static int[] EncodePayload(int[] recipes)
 		{
-			if (recipes == null || recipes.Length < RecipeCount)
-			{
-				return null;
-			}
-			int[] payload = new int[PayloadLength];
-			payload[0] = PayloadVersion;
-			for (int i = 0; i < RecipeCount; i++)
-			{
-				int recipe = recipes[i];
-				if (recipe < 0 || recipe > HubConst.CopyPayloadMaxRecipeId)
-				{
-					return null;
-				}
-				payload[i + 1] = recipe;
-			}
-			return payload;
+			// H-M1：空枢纽也编码（版本 + 8 个 0），统一走可离线单测的纯 codec。
+			return HubCopyPayloadCodec.Encode(recipes);
 		}
 
 		internal static bool TryDecode(int[] data, out int[] recipes)
 		{
-			recipes = null;
-			if (data == null || data.Length != PayloadLength || data[0] != PayloadVersion)
-			{
-				return false;
-			}
-			int[] array = new int[RecipeCount];
-			for (int i = 0; i < RecipeCount; i++)
-			{
-				int recipe = data[i + 1];
-				if (recipe < 0 || recipe > HubConst.CopyPayloadMaxRecipeId)
-				{
-					return false;
-				}
-				array[i] = recipe;
-			}
-			recipes = array;
-			return true;
+			return HubCopyPayloadCodec.TryDecode(data, out recipes);
 		}
 
 		private static void RemapRecipeIds(int[] data, Func<ProtoKind, int, int> map)
@@ -146,7 +121,7 @@ namespace DSPMolecularHub
 			}
 		}
 
-		private static BuildingParameterBlock Copy(PlanetFactory factory, int entityId)
+		private static int[] Copy(PlanetFactory factory, int entityId)
 		{
 			lastCopyHitHub = false;
 			try
@@ -157,20 +132,7 @@ namespace DSPMolecularHub
 					return null;
 				}
 				int[] recipes = hub.ExportRecipes();
-				bool nonEmpty = false;
-				for (int i = 0; i < recipes.Length; i++)
-				{
-					if (recipes[i] > 0)
-					{
-						nonEmpty = true;
-						break;
-					}
-				}
-				if (!nonEmpty)
-				{
-					Plugin.Log.LogDebug("[copypaste] 复制到的是空枢纽（8 槽全空），不写 DSPCore 配方块");
-					return null;
-				}
+				// H-M1：空枢纽也要编码（版本 + 8 个 0），这样把空配方的枢纽复制到另一台能清空目标槽位。
 				int[] payload = EncodePayload(recipes);
 				if (payload == null)
 				{
@@ -178,7 +140,7 @@ namespace DSPMolecularHub
 				}
 				lastCopyHitHub = true;
 				Plugin.Log.LogDebug("[copypaste] 已复制枢纽 " + entityId + " 的配方到 DSPCore 蓝图参数块：" + string.Join(",", recipes));
-				return new BuildingParameterBlock(HubConst.BlueprintBlockId, payload);
+				return payload;
 			}
 			catch (Exception ex)
 			{
@@ -188,10 +150,10 @@ namespace DSPMolecularHub
 			}
 		}
 
-		private static void Paste(PlanetFactory factory, int entityId, BuildingParameterBlock block)
+		private static void Paste(PlanetFactory factory, int entityId, int[] data)
 		{
 			lastPasteHitHub = false;
-			if (!TryDecode(block?.Data, out int[] recipes))
+			if (!TryDecode(data, out int[] recipes))
 			{
 				return;
 			}
@@ -226,9 +188,9 @@ namespace DSPMolecularHub
 			}
 		}
 
-		private static bool CanPaste(PlanetFactory factory, int entityId, BuildingParameterBlock block)
+		private static bool CanPaste(PlanetFactory factory, int entityId, int[] data)
 		{
-			if (!TryDecode(block?.Data, out int[] _))
+			if (!TryDecode(data, out int[] _))
 			{
 				return false;
 			}
@@ -252,9 +214,9 @@ namespace DSPMolecularHub
 			}
 		}
 
-		private static void ApplyPrebuild(PlanetFactory factory, int entityId, BuildingParameterBlock block)
+		private static void ApplyPrebuild(PlanetFactory factory, int entityId, int[] data)
 		{
-			if (factory == null || entityId <= 0 || !TryDecode(block?.Data, out int[] recipes))
+			if (factory == null || entityId <= 0 || !TryDecode(data, out int[] recipes))
 			{
 				return;
 			}
@@ -293,7 +255,8 @@ namespace DSPMolecularHub
 
 		private static void Postfix_CopiedTipText(ref BuildingParameters __instance, ref string __result)
 		{
-			if (lastCopyHitHub)
+			// H-H2：静态标志会被后续普通建筑复用；必须确认这次提示的 itemId 就是枢纽才改文案。
+			if (lastCopyHitHub && __instance.itemId == HubConst.RuntimeItemId)
 			{
 				__result = Tip("molecularHubCopyMessage", "已复制分子装配枢纽的 8 条槽位配方");
 			}
@@ -301,7 +264,7 @@ namespace DSPMolecularHub
 
 		private static void Postfix_PastedTipText(ref BuildingParameters __instance, ref string __result)
 		{
-			if (lastPasteHitHub)
+			if (lastPasteHitHub && __instance.itemId == HubConst.RuntimeItemId)
 			{
 				__result = Tip("molecularHubPasteMessage", "已粘贴 8 条槽位配方到分子装配枢纽");
 			}
@@ -330,10 +293,8 @@ namespace DSPMolecularHub
 				value = new Dictionary<int, int[]>();
 				pending[factory] = value;
 			}
-			if (value.Count >= PendingCap)
-			{
-				value.Clear();
-			}
+			// H-M1：移除 PendingCap 满时全清（会连带丢弃其它未落地幽灵的配方）；字典按工厂/实体自然收敛，
+			// 换档/新游戏时由 ClearPending 整体清理。
 			value[entityId] = recipes;
 		}
 

@@ -252,7 +252,7 @@ namespace DSPMolecularHub
 			{
 				return null;
 			}
-			if (!DSPCore.Components.TryGet<HubComponent>(factory, entityId, out HubComponent hub) || hub == null)
+			if (!DSPCore.GameExtensions.TryGetComponent<HubComponent>(factory, entityId, out HubComponent hub) || hub == null)
 			{
 				return null;
 			}

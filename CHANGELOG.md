@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.0 UI 重构落地批次 — 2026-12-26（版本仍 0.3.0，**离线构建与单测通过，待实机 GUI 验收**）
+
+按《UI重构开发规范与施工单》（v2 定稿）及配套设计稿（`docs/UI设计稿-槽位控制台.md`、`docs/UI设计稿-链式配方模板.md`）一次性落地全部 4 个模块，彻底废除右键借壳原版制造台只读镜像，升级为 DSPCore 原生 `1082×767` 三视图工作台。未修改 `HubConst.SlotSpeedInt`（`10000`）、功耗模型（`360000` / `7200`）与 `.dspcore` 组件侧车 schema v2。
+
+- **模块 A｜核心数据接口与增产策略契约（`UI/HubUiModels.cs`、`Core/HubFeeder.cs`、`Core/HubComponent.cs`）**：
+  - 新增 `HubSlotStatus`（按 `Empty → NoPower → OutputFull → Running → MissingInput` 优先级判定）与 `HubSlotUiSnapshot` 只读快照；新增无副作用 `IsSlotOutputBlocked(int)` 与 `IsHubPowered()`，新增运行时 `lastOutputLevel[]`（仅实际向筛选格入库时记录，`ClearSlotFeedLevels` 同步归 `-1`，不入档）。
+  - 纠正并严格落地原版 `AssemblerComponent.forceAccMode` 真值表（`productive == false` 强制生产加速；`productive == true` 时 `forceAccMode == false` 为额外产出、`true` 为生产加速），直接写回 `assemblerPool` 值类型数组元素（天然随 `.dsv` 持久化）；提供单槽 `TrySetSlotForceAccMode` 与批量 `SetAllSlotsForceAccMode`。
+  - 新增 `GetAllocationSummary` 与无 8 项上限的 `CollectInventoryOverview`（聚合产消槽位掩码、缺料标记、槽内积压与内部链式流转）。
+  - 新增模板专用 `PreviewTemplateRecipes` 与 `TryApplyTemplateRecipes`，与蓝图/剪贴板 `ApplyRecipesExact` 共用同一套预检、分配、带点退孤儿、受影响槽带点退款与批量写入流程，区分「配方一致（0 改动）」与「预检失败」。
+- **模块 B｜纯托管模板编解码与本地库（`Save/HubTemplateCodec.cs`、`Core/HubTemplateStore.cs`）**：
+  - 新增零 Unity/游戏依赖的 `HubTemplateCodec`：实现 `MHT1:` Base64 交换码（小端二进制载荷 ≤256 B，兼容空白/换行粘贴，名称 1–24 字符且 UTF-8 ≤80 B、禁止控制字符，严格 UTF-8 解码）与 `MHTF` v1 本地模板库格式（上限 64 条、≤16 KiB，拒绝尾随脏字节）。
+  - 新增 `HubTemplateStore`：跨存档存放于 `BepInEx/config/org.xcm.dsp.molecularhub.templates.dat`；支持懒加载、`DSPGame.IsMenuDemo` 写保护、损坏文件自动重命名为 `.corrupt-<时间戳>` 备份并重建空库，以及 `.tmp` + `Flush(true)` + `File.Replace` 原子落盘与异常内存回滚。
+- **模块 C｜废除右键原版制造台只读镜像（`UI/HubWindow.cs`、`Plugin.cs`、`Patches/Patches.cs`、`Core/HubFeeder.cs`、`Core/HubComponent.cs`）**：
+  - 彻底移除 `OnSlotRightClick` 借壳逻辑、`mirror*` 状态字段、`EndSlotMirror*`、`CloseMirrorVanillaWindow*`、`RestoreVanillaWindowPos`、`NoteSlotRecipeRestored`、`ShowDetailFallback`/`BuildDetailText` 及 `Patches.UIAssemblerWindow_OnClose_Postfix`（全仓镜像符号零残留）。
+  - 保留 `UIAssemblerWindow_OnAssemblerIdChange_Prefix`（零成本防御游离 `entityId==0` 组件被外部途径重入原版窗 NRE）、`ProcessPendingTakeover` 下一帧延迟接管与 `OpenVanillaStorage(true)` 常驻联动逻辑。
+- **模块 D｜主窗口壳体、三大视图与双语词条（`UI/HubWindow.cs`、`UI/HubSlotsView.cs`、`UI/HubInventoryView.cs`、`UI/HubTemplateView.cs`、`UI/HubUiHelpers.cs`、`Common/HubText.cs`）**：
+  - **主壳体（`1082×767`）**：顶栏常驻一级三 Tab（`槽位控制台` / `库存与分配` / `配方模板`）、异常快捷胶囊（`缺料` / `满仓` / `未供电`，点击直达对应槽位）、实时功率、`仓 X/60 格` 分配状态入口与 `[60格仓库]` 主按钮；打开窗口智能选中首个异常槽或非空槽；保持 10Hz 节流刷新，动态列表全部采用只增不减对象池；输入框聚焦时按 `Esc` 优先失焦不误关窗口。
+  - **视图 A · 槽位控制台**：左 `662px` `2×4` 宽卡片矩阵（3px 状态色条、进度、速率、增产徽章、星级流转；单击/右键仅选中，双击或点图标弹 `UIRecipePicker`；顶部支持 `[全额外产出]`/`[全生产加速]`/`[+ 存为模板]`/`[清空全部]` 二次确认）+ 右 `368px` 单槽检查器（身份头、主/额外产出双进度条、0.5s 防抖增产策略切换、喂入/最近产物星级、可纵向滚动的超宽输入原料与产物对象池清单）。
+  - **视图 B · 库存与分配**：顶部 60 格四段水平比例条（输入筛选/产物筛选/预留缓冲/空闲可用）+ 下方左右双栏可滚动需求原料（含 `全部`/`缺料`/`外部输入`/`内部链式` 筛选）与产物内部流转只读清单。
+  - **视图 C · 配方模板工作台**：顶栏搜索过滤与快捷操作 + 左侧本地模板库列表（含 8 格迷你图标条）+ 右侧三态原地工作区（详情差异预检与「跳过无效槽」可选应用 / 保存当前 8 槽并拦截全空保存与重名覆盖确认 / `MHT1:` 导入解析预览与「仅保存」「保存并立即套用」双动作，附剪贴板异常手动复制回退）。
+  - **双语本地化**：`HubText` 补齐全部新增 UI 词条（`zh-CN` / `en-US`），界面零硬编码未登记中文。
+- **离线验证**：`dotnet build -c Release` 与 `dotnet build -c Debug` 均 **0 警告 / 0 错误**；`HubStateCodec.Tests` 离线单测扩充至 **100 项全部 PASS**（新增 `MHT1:` 中英文与 24 字/72B 边界、空白换行容错、空模板往返、非法前缀/版本/截断/越界/控制字符拒绝、`MHTF` 0/多/64/65 条上限与尾随脏字节校验）。实机 GUI 验收清单见 `docs/UI重构开发规范与施工单.md` §6.2。
+
+## 0.3.0 缺陷审阅修复批次 — 2026-12-25（版本仍 0.3.0，**部分实机验收**）
+
+按《DS施工总方案》H-C1～H-C6 / H-H1～H-H3 / H-M1 与 §1（MH 侧）修复，**源码改动仅在 DSP-MolecularHub**；实机阶段补装了缺失的 DSPCore 0.2.0 并部署 MH，未改其它 MOD 源码。**UI 4.3-1/4.3-2 仅产出设计稿，未写 UI 代码**（见 `docs/UI设计稿-槽位控制台.md`、`docs/UI设计稿-链式配方模板.md`，待审阅）。
+
+- **H-C1 驱动**：`DriveHubs` 从 `UIGame._OnUpdate` 移到 `GameLogic.FactoryStorageGameTick` 后置补丁（主线程逻辑帧汇合点），遍历 `HubRegistry.All` 全星系存活枢纽（按各自 `Factory`），受 `GameMain.isPaused`/菜单演示限制；不再依赖本地星球/窗口开关，不再用 realtime 节流。
+- **H-C2 分拣器缓存**：`AddProductToFilteredGrid` 同时清 `lastEmptyItem`/`lastFullItem`；`StorageTick` 仅在本 tick 真实取料/入库时清 `lastFullItem`（旧版每 tick 无条件清 → 分拣器重扫整仓）。
+- **H-C3 分配器退包**：先分离孤儿库存再算共享格容量；溢出/孤儿按件数比例拆分 `inc` 并全部走 5 参 `GiveToPlayer`；`mainPlayer == null` 整单拒绝；回填部分失败时按 `AddItem` 的 `remainInc` 带点退回；不再出现「itemIncs -= 件数」的单位错误。
+- **H-C4 读档重连**：`CompleteInitialization` 先设置字段并 `AdoptSlotPoolIds`（写入 `lastSeenRecipe`）再 `Init`；`ReuseExistingSlots` 改扫 `assemblerCursor` 且要求 `hubPcId > 0`；`ImportRecipes` 批量恢复（存活槽以池内原版/DSPCore 重映射配方为准），之后**单次**重建分配且 `returnOrphansToPlayer=false`，不驱逐其余槽库存。
+- **H-C5 视觉/状态**：`NormalizeVisuals` 允许 `StorageMode && entityId == 0` 的游离槽参与动画与「正在工作」判定；未改槽速/功耗数值模型。
+- **H-C6 点数守恒**：`AddToStorage` 返回 `out remainInc` 并由 QuickFill 退回；`QuickTakeOut`/`QuickFill` 改 5 参 `GiveToPlayer`；`QuickFillCache` 在快速投料前按玩家背包填充（旧版从未填充 → QuickFill 恒 0）；快速取出保留 inc；槽位退款三处改精确 `remainInc`。
+- **H-H1 镜像安全（临时保留镜像窗）**：保存 `mirrorFactory`；切档（OnBeforeLoad/OnNewGame）、切枢纽、拆除/切换前退出镜像；`EndSlotMirror` 与 `mirrorSavedRecipeId` 正确比较，仅在配方确实被改时退款并 `SetRecipe` 完整还原 `recipeExecuteData`；`recipeType` 以当前 LDB 配方修正。4.3-1 废除镜像窗的 UI 改造**未做**。
+- **H-H2 日志/复制粘贴**：`HubLog` 删除全局 load/tune/alert 上限（警告/错误不再被静默吞）；复制/粘贴提示校验 `itemId == 枢纽物品`；删除 `UIButton.LateUpdate` 全局 Finalizer；`ApplyRecipesExact` 改为整套预检（存在/类型/解锁/容量）→ 带点退款 → 批量写 → 单次重排；空枢纽复制也写 8 个 0（可清空目标）。
+- **H-H3 共存/清理**：`InserterBuildTipPatch` 改取 8 槽产物并集；`SetInserterInsertTarget` 只处理单台分拣器；`RebindAll` 单遍扫描；QS 反射改用缓存 `Func` 委托并每 60 逻辑 tick 重试/刷新建筑品质→槽速；玩家退款移到 `PlanetFactory.TakeBackItemsInEntity` 前缀，`OnRemoved` 只校验并回收槽池；HubText/HubCopyPaste/InserterBuildTip/IcarusInject 统一用主 `Plugin.Harmony`；`IcarusInject`/`HubSelfTest` 包进 `#if DEBUG`（Release 不编入）。
+- **H-M1 + §1**：`UIStorageGrid` 的筛选/粘贴筛选/整理拦截（原只拦窗口按钮）；换配方/清配方/外部改配方清 `slotFeedLevels`；`HubWindow` 的 `rate*` 改实例字段、UI 刷新 10Hz 节流；移除 `PendingCap` 满时全清；**修复 `IsRecipeTypeAllowed` 旧判定把所有原版四类配方都拒绝的 bug**（默认放行 Assemble/Chemical/Refine/Smelt，`Compatibility/extraRecipeTypes` 逗号整数白名单放行第三方类型）；`slotFeedLevels` 改为按 `requires.Length` 动态长度并随组件侧车按槽保存（`HubStateCodec` **v2**，仍可读 v1 的 8×8 旧载荷）；需求广告表扩至 256，兼容 RecipeSlots 超宽输入。
+- **实机验收（2026-12-25，详见 `docs/实机验收报告-2026-12-25.md`）**：先补装缺失的 DSPCore 0.2.0，再用 Debug 自检建造枢纽（实体 25）后换 Release；**5 次成功读档**（1 次 Debug 写→Release 读 + 4 次 Release 写→Release 读），槽池 `[5..12]`/配方 11/动态 `feed[0]` 全部保持；`.dspcore` 无枢纽 559 B / 有枢纽 704 B；`set_pause`+`game_step_ticks(5)` 通过；`powerfix=true` 时槽在制 `requiredKw=21600`、空闲 `432` 实际切换；9 个目标 Harmony 挂点确认，`UIButton.LateUpdate` 无 Finalizer；无 MH 异常。**以下仍未实机验证，需人工/GUI 或 QS 新版本部署后复测**：4 点品质/非零喂入等级、快速投料/取出、粘贴/蓝图、镜像窗、拆除退款、仓库格子筛选拦截、QS 8 槽产物缓存/60 tick 反射刷新、全星系多枢纽驱动。**不要把这些未验项当成已通过。**
+- **第二轮实机（2026-12-26，QS 0.21.0 / qs_quality_test）**：QS 侧车 `planets[103].buildings` 确认制造台 2=4 点、分拣器 21=4 点、枢纽 25=10 点；`hub-debug` 槽 0 在配方 11 时槽速 **20000**（基准 10000）→ MH 的 QS 反射升速生效；QS 0.21 下 9 个 MH 目标 Harmony 挂点仍在，`UIButton.LateUpdate` 无 Finalizer，无 MH 异常。**未覆盖**：4 点物品喂入/存读档（当前存档未找到 4 点物品，QS `inputs/storages` 为空，桥接无插入/写配方 op）、QS 8 槽产物筛选（当前仅 1 个配方，无法区分并集）、QS 制造台/分拣器加速的可见行为（制造台空配方；4 点/0 点分拣器 `delay` 字段均为 40000）、多数 GUI 项（H-H1/H-H2/H-M1/H-C6/H-C3；当前镜头无枢纽、无相机/拖拽/打开枢纽窗口 op）与全星系多枢纽。最终已恢复 MH 默认配置（`debug=false`、`powerfix=false`）并重新加载 `qs_quality_test`；详见 `docs/实机验收报告-2026-12-25.md` §5。
+- **离线验证**：`dotnet build -c Release` 与 `-c Debug` 均 0 警告/0 错误；`tests/HubStateCodec.Tests` 通过 67 项（新增 v2 动态长度、v1 兼容、空枢纽 8 个 0 的复制载荷、点数拆分守恒、喂入等级推导）。
+
 ## 0.3.0 — 2026-12-18
 
 **DSPCore 0.2.0 原生重构（框架迁移，不改变仓库化玩法）**。

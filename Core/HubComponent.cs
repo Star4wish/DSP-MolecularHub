@@ -21,11 +21,12 @@ namespace DSPMolecularHub
 
 		private readonly int[] lastSeenRecipe = new int[8];
 
-		private readonly int[] uiReqTypes = new int[48];
+		// §1：RecipeSlots 可把单配方输入扩到远超原版 6 种；需求广告表扩容到 8 槽 × 32 种。
+		private readonly int[] uiReqTypes = new int[256];
 
 		private int uiReqTypeCount;
 
-		private readonly int[] uiUnadvExternalIds = new int[16];
+		private readonly int[] uiUnadvExternalIds = new int[64];
 
 		private int uiUnadvExternalCount;
 
@@ -707,7 +708,14 @@ namespace DSPMolecularHub
 						continue;
 					}
 					AssemblerComponent assemblerComponent = factorySystem.assemblerPool[num3];
-					if (assemblerComponent.id != num3 || assemblerComponent.entityId != entityId)
+					if (assemblerComponent.id != num3)
+					{
+						continue;
+					}
+					// H-C5：仓储化后槽位是 entityId=0 的游离组件，旧判定把它们全跳过，
+					// 导致枢纽动画/“正在工作”状态永远为 idle。只放行 StorageMode 的游离槽，
+					// 其它挂到别处的组件仍不参与；槽速与功耗数值模型未改。
+					if (assemblerComponent.entityId != entityId && !(HubConst.StorageMode && assemblerComponent.entityId == 0))
 					{
 						continue;
 					}
@@ -847,7 +855,9 @@ namespace DSPMolecularHub
 			return array;
 		}
 
-		/// <summary>按存档记录的池下标重连配方槽（池下标在存/读档之间稳定）。</summary>
+		/// <summary>按存档记录的池下标重连配方槽（池下标在存/读档之间稳定）。
+		/// H-C4：必须在 Init 之前调用，并同步 lastSeenRecipe，否则 Init 的 DetectExternalRecipeChanges
+		/// 会把读档后的槽位缓存（served/incServed/produced）当成“外部改配方”清空。</summary>
 		public void AdoptSlotPoolIds(int[] ids)
 		{
 			if (ids == null || factory == null || factory.factorySystem == null)
@@ -871,7 +881,13 @@ namespace DSPMolecularHub
 				{
 					continue;
 				}
+				if (IsSlotRegistered(num2))
+				{
+					continue;
+				}
 				slotIds[i] = num2;
+				lastSeenRecipe[i] = factorySystem.assemblerPool[num2].recipeId;
+				factorySystem.assemblerPool[num2].pcId = hubPcId;
 				num++;
 			}
 			if (num > 0)
@@ -880,78 +896,298 @@ namespace DSPMolecularHub
 			}
 		}
 
+		/// <summary>H-C4：读档批量恢复配方。存活槽（池内已有配方，含 DSPCore 重映射后的 ID）以池内为准；
+		/// 空槽才套用存档配方。全部写完后仅重建一次分配，且 returnOrphansToPlayer=false 不驱逐其它槽库存。</summary>
 		public void ImportRecipes(int[] recipes)
 		{
-			if (recipes == null)
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (recipes == null || fs == null || fs.assemblerPool == null)
 			{
 				return;
 			}
-			for (int i = 0; i < 8 && i < recipes.Length; i++)
+			for (int i = 0; i < 8; i++)
 			{
-				if (recipes[i] > 0)
+				if (!TryGetSlotRef(fs, i, out var slot))
 				{
-					SetSlotRecipe(i, recipes[i], refund: false);
+					continue;
 				}
+				int poolId = slotIds[i];
+				int saved = ((i < recipes.Length) ? recipes[i] : 0);
+				if (saved < 0)
+				{
+					saved = 0;
+				}
+				int current = fs.assemblerPool[poolId].recipeId;
+				lastSeenRecipe[i] = current;
+				if (current > 0)
+				{
+					// 已重连的存活槽：配方与缓冲都是原版存档刚恢复的，保持不动。
+					continue;
+				}
+				if (saved <= 0 || LDB.recipes.Select(saved) == null)
+				{
+					continue;
+				}
+				ApplyRecipeToPool(i, poolId, saved);
 			}
 			string allocErr;
-			if (!TryRebuildAllocation(out allocErr) && !string.IsNullOrEmpty(allocErr))
+			if (!TryRebuildAllocation(out allocErr, returnOrphansToPlayer: false) && !string.IsNullOrEmpty(allocErr))
 			{
 				Plugin.Log.LogWarning($"[alloc] 实体 {entityId} 读档恢复配方后重建分配失败：" + allocErr);
 			}
 		}
 
+		/// <summary>H-H2：复制/粘贴整套配方。内部复用统一的模板预检与原子套用逻辑。</summary>
 		public int ApplyRecipesExact(int[] recipes)
 		{
-			if (factory == null || recipes == null)
+			if (!TryApplyTemplateRecipes(recipes, skipInvalid: true, out int changed, out int skipped, out string failReason))
 			{
-				return 0;
-			}
-			FactorySystem factorySystem = factory.factorySystem;
-			if (factorySystem == null)
-			{
-				return 0;
-			}
-			GameHistoryData history = GameMain.history;
-			Player mainPlayer = GameMain.mainPlayer;
-			int num = 0;
-			int num2 = 0;
-			for (int i = 0; i < 8; i++)
-			{
-				int num3 = ((i < recipes.Length) ? recipes[i] : 0);
-				if (num3 < 0)
+				if (!string.IsNullOrEmpty(failReason))
 				{
-					num3 = 0;
+					Plugin.Log.LogWarning($"[copypaste] 目标配方集应用失败：{failReason}");
 				}
-				if (num3 > 0 && history != null && !history.RecipeUnlocked(num3))
+				return 0;
+			}
+			if (skipped > 0)
+			{
+				Plugin.Log.LogDebug("[copypaste] 有 " + skipped + " 条配方不存在/类型不允许/尚未解锁，已跳过对应槽位");
+			}
+			return changed;
+		}
+
+		private bool EvaluateTemplateRecipes(
+			int[] templateRecipes,
+			bool skipInvalid,
+			out int[] current,
+			out int[] effectiveRecipes,
+			out string[] slotIssues,
+			out bool allocOk,
+			out string allocReason,
+			out int[] plannedFilters,
+			out int plannedInputCount,
+			out int plannedProductCount,
+			out int requiredGrids,
+			out int totalGrids,
+			out int skippedCount,
+			out int changedCount,
+			out bool identical)
+		{
+			current = SnapshotRecipes();
+			effectiveRecipes = new int[HubConst.SlotCount];
+			slotIssues = new string[HubConst.SlotCount];
+			allocOk = false;
+			allocReason = "";
+			plannedFilters = null;
+			plannedInputCount = 0;
+			plannedProductCount = 0;
+			requiredGrids = 0;
+			StorageComponent st = ((factory != null) ? EnsureStorage() : null);
+			totalGrids = ((st != null && st.size > 0) ? st.size : HubConst.GridCount);
+			skippedCount = 0;
+			changedCount = 0;
+			identical = true;
+
+			if (templateRecipes == null)
+			{
+				allocReason = HubText.T("molecularHubTplBadCode");
+				return false;
+			}
+
+			GameHistoryData history = GameMain.history;
+			bool hasBlockingIssue = false;
+			for (int i = 0; i < HubConst.SlotCount; i++)
+			{
+				int wanted = ((i < templateRecipes.Length) ? templateRecipes[i] : 0);
+				if (wanted < 0)
 				{
-					num2++;
+					wanted = 0;
+				}
+				if (wanted > 0)
+				{
+					RecipeProto proto = LDB.recipes.Select(wanted);
+					if (proto == null)
+					{
+						slotIssues[i] = HubText.T("molecularHubTplIssueMissing");
+					}
+					else if (!HubConst.IsRecipeTypeAllowed(proto.Type))
+					{
+						slotIssues[i] = HubText.T("molecularHubTplIssueType");
+					}
+					else if (history != null && !history.RecipeUnlocked(wanted))
+					{
+						slotIssues[i] = HubText.T("molecularHubTplIssueLocked");
+					}
+				}
+				if (!string.IsNullOrEmpty(slotIssues[i]))
+				{
+					if (skipInvalid)
+					{
+						skippedCount++;
+						effectiveRecipes[i] = current[i];
+					}
+					else
+					{
+						hasBlockingIssue = true;
+						effectiveRecipes[i] = wanted;
+					}
+				}
+				else
+				{
+					effectiveRecipes[i] = wanted;
+				}
+				if (effectiveRecipes[i] != current[i])
+				{
+					changedCount++;
+					identical = false;
+				}
+			}
+
+			if (hasBlockingIssue)
+			{
+				allocOk = false;
+				allocReason = BuildSlotIssueSummary(slotIssues);
+				return false;
+			}
+
+			allocOk = TryPlanAllocation(effectiveRecipes, out plannedFilters, out allocReason, out plannedInputCount, out plannedProductCount);
+			if (allocOk)
+			{
+				int reserved = Mathf.Min(HubConst.ReservedGrids, Mathf.Max(0, totalGrids - 1));
+				requiredGrids = plannedInputCount + plannedProductCount + reserved;
+			}
+			return allocOk;
+		}
+
+		private static string BuildSlotIssueSummary(string[] slotIssues)
+		{
+			StringBuilder sb = new StringBuilder(96);
+			for (int i = 0; i < slotIssues.Length; i++)
+			{
+				if (string.IsNullOrEmpty(slotIssues[i]))
+				{
 					continue;
 				}
-				int slotPoolId = GetSlotPoolId(i);
-				if (slotPoolId > 0 && slotPoolId < factorySystem.assemblerPool.Length && factorySystem.assemblerPool[slotPoolId].recipeId > 0 && mainPlayer != null)
+				if (sb.Length > 0)
 				{
-					try
-					{
-						factorySystem.TakeBackItems_Assembler(mainPlayer, slotPoolId);
-					}
-					catch (Exception ex)
-					{
-						Plugin.Log.LogWarning("粘贴前退还槽位 " + i + " 的缓存物品失败：" + ex.Message);
-					}
+					sb.Append(" · ");
 				}
-				SetSlotRecipe(i, num3);
-				num++;
+				sb.Append('#').Append(i + 1).Append(' ').Append(slotIssues[i]);
 			}
-			if (num2 > 0)
+			return sb.ToString();
+		}
+
+		internal bool PreviewTemplateRecipes(
+			int[] templateRecipes,
+			bool skipInvalid,
+			out int[] effectiveRecipes,
+			out string[] slotIssues,
+			out bool allocOk,
+			out string allocReason,
+			out int requiredGrids,
+			out int totalGrids,
+			out int skippedCount,
+			out bool identical)
+		{
+			return EvaluateTemplateRecipes(
+				templateRecipes,
+				skipInvalid,
+				out _,
+				out effectiveRecipes,
+				out slotIssues,
+				out allocOk,
+				out allocReason,
+				out _,
+				out _,
+				out _,
+				out requiredGrids,
+				out totalGrids,
+				out skippedCount,
+				out _,
+				out identical);
+		}
+
+		internal bool TryApplyTemplateRecipes(
+			int[] templateRecipes,
+			bool skipInvalid,
+			out int changedCount,
+			out int skippedCount,
+			out string failReason)
+		{
+			changedCount = 0;
+			skippedCount = 0;
+			failReason = "";
+			if (factory == null || factory.factorySystem == null)
 			{
-				Plugin.Log.LogDebug("[copypaste] 有 " + num2 + " 条配方尚未解锁，已跳过对应槽位");
+				failReason = HubText.T("molecularHubSlotNotReady");
+				return false;
 			}
-			string allocErr;
-			if (!TryRebuildAllocation(out allocErr) && !string.IsNullOrEmpty(allocErr))
+			if (templateRecipes == null)
 			{
-				Plugin.Log.LogWarning($"[alloc] 实体 {entityId} 粘贴恢复配方后重建分配失败：" + allocErr);
+				failReason = HubText.T("molecularHubTplBadCode");
+				return false;
 			}
-			return num;
+			bool ok = EvaluateTemplateRecipes(
+				templateRecipes,
+				skipInvalid,
+				out int[] current,
+				out int[] targets,
+				out string[] slotIssues,
+				out bool allocOk,
+				out string allocReason,
+				out int[] filters,
+				out int inputCount,
+				out int productCount,
+				out _,
+				out _,
+				out skippedCount,
+				out changedCount,
+				out _);
+			if (!ok || !allocOk)
+			{
+				failReason = (!string.IsNullOrEmpty(allocReason) ? allocReason : BuildSlotIssueSummary(slotIssues));
+				changedCount = 0;
+				return false;
+			}
+			if (changedCount == 0)
+			{
+				return true;
+			}
+			Player mainPlayer = GameMain.mainPlayer;
+			if (mainPlayer == null)
+			{
+				failReason = HubText.T("molecularHubSlotNotReady");
+				changedCount = 0;
+				return false;
+			}
+			if (!TryApplyAllocation(filters, out string applyErr, returnOrphansToPlayer: true))
+			{
+				failReason = applyErr;
+				changedCount = 0;
+				return false;
+			}
+			RecordAllocation(filters, inputCount, productCount, true, "");
+			FactorySystem fs = factory.factorySystem;
+			for (int i = 0; i < HubConst.SlotCount; i++)
+			{
+				if (targets[i] == current[i])
+				{
+					continue;
+				}
+				int poolId = slotIds[i];
+				if (poolId <= 0 || poolId >= fs.assemblerPool.Length || fs.assemblerPool[poolId].id != poolId)
+				{
+					continue;
+				}
+				RefundSlotToStorageOrPlayer(fs, mainPlayer, poolId);
+			}
+			for (int i = 0; i < HubConst.SlotCount; i++)
+			{
+				if (targets[i] != current[i])
+				{
+					ApplyRecipeToPool(i, slotIds[i], targets[i]);
+				}
+			}
+			return true;
 		}
 
 

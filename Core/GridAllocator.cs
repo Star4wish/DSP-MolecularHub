@@ -187,6 +187,46 @@ namespace DSPMolecularHub
 						itemIncs[num] += gRID.inc;
 					}
 				}
+				Player mainPlayer = GameMain.mainPlayer;
+				// H-C3：先分离「新布局里没有筛选格」的孤儿库存（旧配方独占物品），再对剩余库存做共享格容量校验。
+				// 旧版先按含孤儿的库存算容量，会把本来可以带点退回的库存误判成“装不下”。
+				List<int> orphanItems = null;
+				List<int> orphanCounts = null;
+				List<int> orphanIncs = null;
+				if (returnOrphansToPlayer)
+				{
+					for (int n = 0; n < itemIds.Count; n++)
+					{
+						if (itemCounts[n] <= 0)
+						{
+							continue;
+						}
+						bool accepted = false;
+						for (int k = 0; k < size; k++)
+						{
+							if (filters[k] == itemIds[n])
+							{
+								accepted = true;
+								break;
+							}
+						}
+						if (accepted)
+						{
+							continue;
+						}
+						if (orphanItems == null)
+						{
+							orphanItems = new List<int>(4);
+							orphanCounts = new List<int>(4);
+							orphanIncs = new List<int>(4);
+						}
+						orphanItems.Add(itemIds[n]);
+						orphanCounts.Add(itemCounts[n]);
+						orphanIncs.Add(itemIncs[n]);
+						itemCounts[n] = 0;
+						itemIncs[n] = 0;
+					}
+				}
 				int unfiltered = 0;
 				for (int k0 = 0; k0 < size; k0++)
 				{
@@ -200,6 +240,10 @@ namespace DSPMolecularHub
 				int extraGridsNeeded = 0;
 				for (int j = 0; j < itemIds.Count; j++)
 				{
+					if (itemCounts[j] <= 0)
+					{
+						continue;
+					}
 					int num2 = itemIds[j];
 					int num3 = 0;
 					for (int k1 = 0; k1 < size; k1++)
@@ -218,11 +262,15 @@ namespace DSPMolecularHub
 				int overflowGrids = extraGridsNeeded - unfiltered;
 				List<int> giveItems = null;
 				List<int> giveCounts = null;
+				List<int> giveIncs = null;
 				if (overflowGrids > 0)
 				{
-					Player mainPlayer = GameMain.mainPlayer;
 					for (int j2 = 0; j2 < itemIds.Count && overflowGrids > 0; j2++)
 					{
+						if (itemCounts[j2] <= 0)
+						{
+							continue;
+						}
 						int num22 = itemIds[j2];
 						int num32 = 0;
 						for (int k2 = 0; k2 < size; k2++)
@@ -242,11 +290,17 @@ namespace DSPMolecularHub
 							{
 								giveItems = new List<int>(4);
 								giveCounts = new List<int>(4);
+								giveIncs = new List<int>(4);
 							}
+							int takeInc;
+							int remainInc;
+							// H-C3：按件数比例拆分 inc（旧版直接 itemIncs -= 件数，单位都错了），余量点数留在仓内。
+							HubPureMath.SplitIncForRemoval(itemIncs[j2], itemCounts[j2], num62, out takeInc, out remainInc);
 							giveItems.Add(num22);
 							giveCounts.Add(num62);
+							giveIncs.Add(takeInc);
 							itemCounts[j2] -= num62;
-							itemIncs[j2] = Math.Max(0, itemIncs[j2] - num62);
+							itemIncs[j2] = remainInc;
 							num52 -= num62;
 							overflowGrids--;
 						}
@@ -256,6 +310,13 @@ namespace DSPMolecularHub
 						reason = $"现有物品还需要 {extraGridsNeeded} 个共享空格，新布局只剩 {unfiltered} 个（仓库 {size} 格，其中筛选格 {size - unfiltered} 格）";
 						return false;
 					}
+				}
+				// H-C3：任何需要退给玩家或之后可能存在回填余量的路径都要求玩家存在；不存在就整单拒绝，
+				// 绝不在清空仓库后再发现无法退款而丢件。
+				if (mainPlayer == null)
+				{
+					reason = "玩家不存在，拒绝改动仓库（避免退还/回填余量丢失）";
+					return false;
 				}
 				// 1.5) 重排期间先把自动化输入全禁掉（原版 bans=size），避免中途被分拣器塞进旧格里
 				st.SetBans(size);
@@ -279,54 +340,71 @@ namespace DSPMolecularHub
 				//      原版 StorageComponent.bans = 末尾禁止自动化输入的格数，AddItem(useBan:true) 只在前 size-bans 格找位。
 				RefreshAutomationLimit();
 				// 3) 物品搬回仍接受它们的格子
-				int num8 = 0;
-				List<int> orphanItems = null;
-				List<int> orphanCounts = null;
+				// H-C3：记录回填部分失败（容量校验漏判）的余量及 remainInc，连同点数一起退玩家，绝不丢件。
+				List<int> partialItems = null;
+				List<int> partialCounts = null;
+				List<int> partialIncs = null;
 				for (int n = 0; n < itemIds.Count; n++)
 				{
-					int num9 = 0;
-					for (int num10 = 0; num10 < size; num10++)
+					if (itemCounts[n] <= 0)
 					{
-						if (filters[num10] == itemIds[n])
-						{
-							num9 = 1;
-							break;
-						}
-					}
-					if (num9 == 0 && returnOrphansToPlayer && itemCounts[n] > 0)
-					{
-						// 0.2.0 实机回归（用户要求）：手动改/清配方后，旧配方独有的库存走系统途径返背包，
-						// 不再塞进无筛选的空格（未筛选格也不再接收自动化输入），避免留下说不清来源的存货。
-						if (orphanItems == null)
-						{
-							orphanItems = new List<int>(4);
-							orphanCounts = new List<int>(4);
-						}
-						orphanItems.Add(itemIds[n]);
-						orphanCounts.Add(itemCounts[n]);
-						itemIncs[n] = 0;
-						itemCounts[n] = 0;
 						continue;
 					}
 					int remainInc;
-					int num9b = st.AddItem(itemIds[n], itemCounts[n], itemIncs[n], out remainInc, false);
-					num8 += itemCounts[n] - num9b;
-					if (num9b < itemCounts[n])
+					int added = st.AddItem(itemIds[n], itemCounts[n], itemIncs[n], out remainInc, false);
+					if (added < itemCounts[n])
 					{
-						Plugin.Log.LogError($"[alloc] 回填物品 {itemIds[n]} 丢失 {itemCounts[n] - num9b} 个（容量校验漏判，属 BUG）");
+						int remainCount = itemCounts[n] - added;
+						Plugin.Log.LogError($"[alloc] 回填物品 {itemIds[n]} 只装入 {added}/{itemCounts[n]}，余下 {remainCount} 件按 remainInc={remainInc} 退回玩家（容量校验漏判，属 BUG）");
+						if (partialItems == null)
+						{
+							partialItems = new List<int>(4);
+							partialCounts = new List<int>(4);
+							partialIncs = new List<int>(4);
+						}
+						partialItems.Add(itemIds[n]);
+						partialCounts.Add(remainCount);
+						partialIncs.Add(remainInc < 0 ? 0 : remainInc);
 					}
 				}
 				st.ResetOptimizationFlags();
 				st.NotifyStorageChange();
-				GiveOverflowToPlayer(giveItems, giveCounts);
-				GiveOrphanItemsToPlayer(orphanItems, orphanCounts);
-				if (num8 > 0)
-				{
-					reason = "回填阶段丢失物品（BUG）";
-					return false;
-				}
+				GiveOverflowToPlayer(giveItems, giveCounts, giveIncs);
+				GiveOrphanItemsToPlayer(orphanItems, orphanCounts, orphanIncs);
+				GiveBackfillRemainderToPlayer(partialItems, partialCounts, partialIncs);
 			}
 			return true;
+		}
+
+		/// <summary>H-C3：回填部分失败的余量按 remainInc 带点退玩家（日志/弹窗与溢出区分开）。</summary>
+		private void GiveBackfillRemainderToPlayer(List<int> items, List<int> counts, List<int> incs)
+		{
+			if (items == null || counts == null || incs == null || items.Count == 0)
+			{
+				return;
+			}
+			Player mainPlayer = GameMain.mainPlayer;
+			int num = 0;
+			for (int i = 0; i < items.Count && i < counts.Count; i++)
+			{
+				if (counts[i] > 0)
+				{
+					int inc = ((i < incs.Count) ? incs[i] : 0);
+					HubComponent.GiveToPlayer(mainPlayer, items[i], counts[i], inc, entityId);
+					num += counts[i];
+				}
+			}
+			if (num > 0)
+			{
+				Plugin.Log.LogWarning($"[alloc] 回填部分失败，{num} 件库存连同点数已退回玩家（实体 {entityId}）");
+				try
+				{
+					UIRealtimeTip.Popup($"仓库回填余量 {num} 个已退回背包".Translate());
+				}
+				catch
+				{
+				}
+			}
 		}
 
 		/// <summary>
@@ -362,8 +440,8 @@ namespace DSPMolecularHub
 			}
 		}
 
-		/// <summary>把「共享格装不下」的多余库存退回玩家背包（不丢件），并打日志 + UI 提示。</summary>
-		private void GiveOverflowToPlayer(List<int> items, List<int> counts)
+		/// <summary>把「共享格装不下」的多余库存与点数退回玩家背包（不丢件），并打日志 + UI 提示。</summary>
+		private void GiveOverflowToPlayer(List<int> items, List<int> counts, List<int> incs)
 		{
 			if (items == null || counts == null || items.Count == 0)
 			{
@@ -377,7 +455,8 @@ namespace DSPMolecularHub
 				{
 					if (counts[i] > 0)
 					{
-						HubComponent.GiveToPlayer(mainPlayer, items[i], counts[i], entityId);
+						int inc = ((incs != null && i < incs.Count) ? incs[i] : 0);
+						HubComponent.GiveToPlayer(mainPlayer, items[i], counts[i], inc, entityId);
 						num += counts[i];
 					}
 				}
@@ -395,8 +474,8 @@ namespace DSPMolecularHub
 			}
 		}
 
-		/// <summary>把「改/清配方后旧配方独有、新布局里没有筛选格」的库存退回玩家背包（不丢件），并打日志 + UI 提示。</summary>
-		private void GiveOrphanItemsToPlayer(List<int> items, List<int> counts)
+		/// <summary>把「改/清配方后旧配方独有、新布局里没有筛选格」的库存与点数退回玩家背包（不丢件），并打日志 + UI 提示。</summary>
+		private void GiveOrphanItemsToPlayer(List<int> items, List<int> counts, List<int> incs)
 		{
 			if (items == null || counts == null || items.Count == 0)
 			{
@@ -410,7 +489,8 @@ namespace DSPMolecularHub
 				{
 					if (counts[i] > 0)
 					{
-						HubComponent.GiveToPlayer(mainPlayer, items[i], counts[i], entityId);
+						int inc = ((incs != null && i < incs.Count) ? incs[i] : 0);
+						HubComponent.GiveToPlayer(mainPlayer, items[i], counts[i], inc, entityId);
 						num += counts[i];
 					}
 				}
@@ -575,6 +655,12 @@ namespace DSPMolecularHub
 		/// <summary>按当前 8 个槽位的配方重建分配（Init / 读档 / 粘贴后调用，失败只报警不改配方）。</summary>
 		public bool TryRebuildAllocation(out string reason)
 		{
+			return TryRebuildAllocation(out reason, returnOrphansToPlayer: false);
+		}
+
+		/// <summary>H-C4：读档恢复时传 returnOrphansToPlayer=false，只重排不把其它槽库存退给玩家。</summary>
+		public bool TryRebuildAllocation(out string reason, bool returnOrphansToPlayer)
+		{
 			reason = "";
 			int[] array;
 			int num;
@@ -584,7 +670,7 @@ namespace DSPMolecularHub
 				RecordAllocation(null, 0, 0, false, reason);
 				return false;
 			}
-			if (!TryApplyAllocation(array, out reason))
+			if (!TryApplyAllocation(array, out reason, returnOrphansToPlayer))
 			{
 				RecordAllocation(null, 0, 0, false, reason);
 				return false;
@@ -686,6 +772,8 @@ namespace DSPMolecularHub
 			}
 			fs.assemblerPool[poolId].time = 0;
 			lastSeenRecipe[index] = recipeId;
+			// H-M1：换/清配方时清掉该槽喂入等级快照，避免旧配方等级污染新配方产物点数。
+			ClearSlotFeedLevels(index);
 			RefreshHubSign();
 			PushNeedsToEntity();
 		}

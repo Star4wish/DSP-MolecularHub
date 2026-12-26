@@ -13,7 +13,7 @@
     <Company>DSP-MolecularHub</Company>
     <Product>DSP-MolecularHub</Product>
     <AssemblyTitle>DSP-MolecularHub</AssemblyTitle>
-    <Description>分子装配枢纽 — DSPCore 0.2.0 原生重构：60 格原生仓库 + 8 个脱离实体的配方槽 + 格子分配器 + DSPCore 组件存档/蓝图参数/选项页</Description>
+    <Description>分子装配枢纽 — DSPCore 0.3.0 原生重构：60 格原生仓库 + 8 个脱离实体的配方槽 + 格子分配器 + DSPCore 组件存档/蓝图参数/选项页</Description>
 
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
@@ -49,13 +49,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- DSPCore 0.2.0 作者侧引用（官方包 plugins/DSPCore/DSPCore.dll，SHA256 C012B06B...2BCB2）。
+    <!-- DSPCore 0.3.0 作者侧引用（官方包 plugins/DSPCore/DSPCore.dll，SHA256 6C438A30...CF906E）。
          仅编译引用、Private=false；DSPCore 由玩家作为独立前置安装，绝不随本模组发布。 -->
     <Reference Include="DSPCore">
       <HintPath>$(MSBuildThisFileDirectory)refs\DSPCore.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <!-- 与 DSPCore 0.2.0 的二进制基线一致：直接引用 BepInEx 5.4.17 随附运行时程序集，
+    <!-- 与 DSPCore 0.3.0 的二进制基线一致：直接引用 BepInEx 5.4.17 随附运行时程序集，
          不再引入 BepInEx.Core 5.4.21 / HarmonyX 2.7 NuGet。 -->
     <Reference Include="BepInEx">
       <HintPath>$(DSPGameDir)\BepInEx\core\BepInEx.dll</HintPath>

@@ -17,7 +17,7 @@ namespace DSPMolecularHub
 
 		private int[] importedSlotPoolIds;
 
-		private int[] importedFeedLevels;
+		private int[][] importedFeedLevels;
 
 		public override void Export(BinaryWriter writer)
 		{
@@ -49,7 +49,8 @@ namespace DSPMolecularHub
 			HubRegistry.HandleComponentRemoved(this);
 		}
 
-		/// <summary>由 HubRegistry 在注册后调用：按原顺序初始化原生仓储/槽位，再套用 DSPCore Import 的快照。</summary>
+		/// <summary>由 HubRegistry 在注册后调用：先设置字段并重连存档槽池，再初始化原生仓储/槽位，
+		/// 最后批量套用 DSPCore Import 的配方与喂入等级（H-C4：不能先 Init 再逐槽改配方）。</summary>
 		internal void CompleteInitialization()
 		{
 			PlanetFactory planet = Factory;
@@ -59,15 +60,33 @@ namespace DSPMolecularHub
 				return;
 			}
 			entityId = EntityId;
-			Init(planet);
-			if (hasImportedState)
+			factory = planet;
+			try
 			{
-				// 顺序沿用旧 ApplySaved：槽池重连 → 配方导入（内部重建分配）→ 喂入等级快照。
-				int[] recipes = importedRecipes;
-				int[] slotPoolIds = importedSlotPoolIds;
-				int[] feedLevels = importedFeedLevels;
+				if (entityId > 0 && planet.entityPool != null && entityId < planet.entityPool.Length)
+				{
+					hubPcId = planet.entityPool[entityId].powerConId;
+				}
+			}
+			catch
+			{
+			}
+			int[] recipes = null;
+			int[] slotPoolIds = null;
+			int[][] feedLevels = null;
+			bool imported = hasImportedState;
+			if (imported)
+			{
+				recipes = importedRecipes;
+				slotPoolIds = importedSlotPoolIds;
+				feedLevels = importedFeedLevels;
 				ClearImportedState();
+				// 先按存档池下标重连（并写 lastSeenRecipe），这样 Init 不会把原版刚恢复的槽位缓存清空。
 				AdoptSlotPoolIds(slotPoolIds);
+			}
+			Init(planet);
+			if (imported)
+			{
 				ImportRecipes(recipes);
 				AdoptSlotFeedLevels(feedLevels);
 			}

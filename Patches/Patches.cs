@@ -13,8 +13,6 @@ internal static class Patches
 {
 	private static readonly List<int> QuickFillCache = new List<int>(32);
 
-	private static float lastFallbackDrive;
-
 	private static int fallbackErrLogged;
 
 	private static bool fastTransferHooked;
@@ -32,10 +30,6 @@ internal static class Patches
 
 	private static Sprite blankSprite;
 
-	private static UIButton lastButton;
-
-	private static int repairedTransitions;
-
 	private static int signForceSamples;
 
 	[HarmonyPatch(typeof(UIGame), "_OnUpdate")]
@@ -46,10 +40,8 @@ internal static class Patches
 		{
 			HubWindow.Tick();
 			ProcessPendingTakeover();
-			if (HotTune.TickEnabled)
-			{
-				DriveHubs();
-			}
+			// H-C1：驱动已移到 GameLogic.FactoryStorageGameTick（主线程逻辑帧汇合点），
+			// 不再在 UI 帧驱动，也不受本地星球/窗口开关影响。
 			if (HubLog.DebugOn)
 			{
 				DiagProbe.Tick();
@@ -63,12 +55,24 @@ internal static class Patches
 
 		private static void DriveHubs()
 	{
-		float realtimeSinceStartup = Time.realtimeSinceStartup;
-		if (realtimeSinceStartup - lastFallbackDrive < 0.001f)
+		if (GameMain.isPaused || GameMain.data == null)
 		{
 			return;
 		}
-		lastFallbackDrive = realtimeSinceStartup;
+		// 菜单演示/主菜单不进入逻辑帧生产（§0 红线：演示存档状态不得被驱动/污染）。
+		if (DSPGame.IsMenuDemo)
+		{
+			return;
+		}
+		if (!HotTune.TickEnabled)
+		{
+			// 总开关只冻结生产驱动；调试快照/自检仍按逻辑帧推进（Release 下自检不编译）。
+			HubDebug.Drive();
+#if DEBUG
+			HubSelfTest.Tick();
+#endif
+			return;
+		}
 		driveTicks++;
 		needsTicks++;
 		if (needsTicks % 60 == 0)
@@ -79,40 +83,40 @@ internal static class Patches
 		System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 		if (driveTicks <= 3 || (HotTune.Debug && driveTicks % 600 == 1))
 		{
-			Plugin.Log.LogDebug($"[DRIVE] 主驱动（UIGame.Update）# {driveTicks}，登记枢纽 {((all == null) ? 0 : all.Count)} 台");
+			Plugin.Log.LogDebug($"[DRIVE] 主驱动（FactoryStorageGameTick）# {driveTicks}，登记枢纽 {((all == null) ? 0 : all.Count)} 台");
 		}
 		try
 		{
-			if (GameMain.localPlanet == null)
-			{
-				return;
-			}
-			PlanetFactory factory = GameMain.localPlanet.factory;
-			if (factory == null || factory.factorySystem == null)
-			{
-				return;
-			}
 			if (all == null || all.Count == 0)
 			{
 				return;
 			}
-			for (int i = 0; i < all.Count; i++)
+			// H-C1：遍历全星系所有登记枢纽（不止本地星球），按各自 Factory 驱动；
+			// 已经死亡/工厂已卸载的条目静默剔除，避免远星/存档切换后残留空转。
+			for (int i = all.Count - 1; i >= 0; i--)
 			{
 				HubComponent hubComponent = all[i];
-				if (hubComponent == null || hubComponent.entityId <= 0)
+				if (hubComponent == null)
 				{
+					continue;
+				}
+				PlanetFactory factory = hubComponent.Factory;
+				if (hubComponent.entityId <= 0 || factory == null || factory.factorySystem == null)
+				{
+					continue;
+				}
+				if (!hubComponent.IsAlive())
+				{
+					HubRegistry.DropQuiet(hubComponent);
 					continue;
 				}
 				try
 				{
-					if (hubComponent.Factory == factory)
-					{
-						hubComponent.ApplyHubEnergyDeclaration();
-						// 0.2.1：把 DSPQualitySystem 的建筑品质折算成槽位速度（QS 自身按 entityId 查品质，
-						// 我们的槽位是 entityId=0 的游离组件，QS 必然跳过，所以在这里自己应用）。
-						hubComponent.ApplyQualitySpeedBonus();
-						hubComponent.TransferToSlots();
-					}
+					hubComponent.ApplyHubEnergyDeclaration();
+					// 0.2.1：把 DSPQualitySystem 的建筑品质折算成槽位速度（QS 自身按 entityId 查品质，
+					// 我们的槽位是 entityId=0 的游离组件，QS 必然跳过，所以在这里自己应用）。
+					hubComponent.ApplyQualitySpeedBonus();
+					hubComponent.TransferToSlots();
 				}
 				catch (Exception ex)
 				{
@@ -136,7 +140,58 @@ internal static class Patches
 		{
 			LastDriveMs = stopwatch.Elapsed.TotalMilliseconds;
 			HubDebug.Drive();
+#if DEBUG
 			HubSelfTest.Tick();
+#endif
+		}
+	}
+
+	/// <summary>H-C1：主线程逻辑帧汇合点。GameLogic.FactoryStorageGameTick 在非并行主线程上
+	/// 遍历所有工厂，正好作为全星系枢纽驱动入口；暂停/菜单演示时 GameLogic 不推进。</summary>
+	[HarmonyPatch(typeof(GameLogic), "FactoryStorageGameTick")]
+	[HarmonyPostfix]
+	public static void GameLogic_FactoryStorageGameTick_Postfix()
+	{
+		try
+		{
+			DriveHubs();
+		}
+		catch (Exception ex)
+		{
+			fallbackErrLogged++;
+			if (fallbackErrLogged <= 3)
+			{
+				Plugin.Log.LogError("枢纽逻辑帧驱动异常：" + ex);
+			}
+		}
+	}
+
+	/// <summary>H-H3：玩家拆除枢纽时由原版 TakeBackItemsInEntity 触发退款；此时才把仓库与 8 槽缓存
+	/// （连同点数）一次性退给玩家，然后跳过原版仓储退款，避免双重发放与游离槽丢失。
+	/// 黑雾摧毁/卸载等非玩家路径不再退背包（OnRemoved 只回收槽池）。</summary>
+	[HarmonyPatch(typeof(PlanetFactory), "TakeBackItemsInEntity")]
+	[HarmonyPrefix]
+	public static bool PlanetFactory_TakeBackItemsInEntity_Prefix(PlanetFactory __instance, Player player, int entityId)
+	{
+		try
+		{
+			if (__instance == null || player == null || entityId <= 0 || __instance.entityPool == null || entityId >= __instance.entityPool.Length)
+			{
+				return true;
+			}
+			HubComponent hub = HubRegistry.FindByEntity(__instance, entityId);
+			if (hub == null)
+			{
+				return true;
+			}
+			hub.RefundAllToPlayerForRemoval(player);
+			return false;
+		}
+		catch (Exception ex)
+		{
+			Plugin.Log.LogWarning("[P1] 拆除枢纽退款失败：" + ex.Message);
+			// 退款失败时交回原版路径（至少原版仓储格子还能退，槽位由 OnRemoved 回收）。
+			return true;
 		}
 	}
 
@@ -169,28 +224,6 @@ internal static class Patches
 	{
 		HubWindow.CloseCurrent();
 		HubRegistry.ClearAll();
-	}
-
-	[HarmonyPatch(typeof(UIAssemblerWindow), "_OnClose")]
-	[HarmonyPostfix]
-	public static void UIAssemblerWindow_OnClose_Postfix()
-	{
-		try
-		{
-			HubWindow.EndSlotMirror();
-		}
-		catch (Exception ex3)
-		{
-			Plugin.Log.LogWarning("[mirror] 关窗还原失败：" + ex3.Message);
-		}
-		try
-		{
-			HubWindow.RestoreVanillaWindowPos();
-		}
-		catch (Exception ex)
-		{
-			Plugin.Log.LogWarning("还原原版制造台窗口位置失败：" + ex.Message);
-		}
 	}
 
 	/// <summary>「仓库」按钮打开原版仓库窗期间由枢纽窗常驻；原版仓库窗关闭时清理常驻标记。</summary>
@@ -280,15 +313,48 @@ internal static class Patches
 		try
 		{
 			HubComponent hubComponent = HoveredHub();
-			if (hubComponent != null && GameMain.mainPlayer != null && ((GameMain.mainPlayer.inhandItemId > 0) ? hubComponent.QuickFill(GameMain.mainPlayer, QuickFillCache) : hubComponent.QuickTakeOut(GameMain.mainPlayer)) > 0)
+			if (hubComponent != null && GameMain.mainPlayer != null)
 			{
-				VFAudio.Create("transfer-item", (Transform)null, Vector3.zero, true, 3, -1, -1L);
-				UIItemup.ForceResetAllGets();
+				bool filled = false;
+				if (GameMain.mainPlayer.inhandItemId > 0)
+				{
+					// H-C6：QuickFillCache 以前从未填充 → 快速投料恒 0。这里按背包现况重建物品种类表再投。
+					FillQuickFillCache(GameMain.mainPlayer);
+					filled = hubComponent.QuickFill(GameMain.mainPlayer, QuickFillCache) > 0;
+				}
+				else
+				{
+					filled = hubComponent.QuickTakeOut(GameMain.mainPlayer) > 0;
+				}
+				if (filled)
+				{
+					VFAudio.Create("transfer-item", (Transform)null, Vector3.zero, true, 3, -1, -1L);
+					UIItemup.ForceResetAllGets();
+				}
 			}
 		}
 		catch (Exception ex)
 		{
 			Plugin.Log.LogError("枢纽投料失败：" + ex);
+		}
+	}
+
+	/// <summary>H-C6：把玩家背包里现有的物品种类（去重）填进 QuickFillCache。</summary>
+	private static void FillQuickFillCache(Player player)
+	{
+		QuickFillCache.Clear();
+		if (player == null || player.package == null || player.package.grids == null)
+		{
+			return;
+		}
+		int size = Mathf.Min(player.package.size, player.package.grids.Length);
+		for (int i = 0; i < size; i++)
+		{
+			int itemId = player.package.grids[i].itemId;
+			if (itemId > 0 && player.package.grids[i].count > 0 && !QuickFillCache.Contains(itemId))
+			{
+				QuickFillCache.Add(itemId);
+			}
 		}
 	}
 
@@ -395,17 +461,6 @@ internal static class Patches
 			{
 				try
 				{
-					// 先收尾「只读镜像」：镜像期间槽位组件临时绑着枢纽实体，
-					// 若此时把自绘窗开起来同时留着原版制造台窗，原版窗口重入会拿 entityId=0 的组件取标题而 NRE。
-					try
-					{
-						HubWindow.EndSlotMirror();
-						HubWindow.CloseMirrorVanillaWindowIfAny();
-					}
-					catch (Exception exMirror)
-					{
-						Plugin.Log.LogDebug("[takeover] 收尾镜像窗口失败：" + exMirror.Message);
-					}
 					HubWindow.CancelReopenAfterStorage();
 					UIRoot.instance.uiGame.ShutStorageWindow();
 				}
@@ -560,7 +615,6 @@ internal static class Patches
 	{
 		//IL_003c: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0042: Expected Obj, but got Unknown
-		lastButton = __instance;
 		try
 		{
 			if ((Object)(object)__instance == (Object)null)
@@ -577,44 +631,12 @@ internal static class Patches
 				if (__instance.transitions[i] == null)
 				{
 					__instance.transitions[i] = new UIButton.Transition();
-					repairedTransitions++;
 				}
 			}
 		}
 		catch
 		{
 		}
-	}
-
-	[HarmonyPatch(typeof(UIButton), "LateUpdate")]
-	[HarmonyFinalizer]
-	public static Exception UIButton_LateUpdate_Finalizer(Exception __exception)
-	{
-		if (__exception == null)
-		{
-			return null;
-		}
-		try
-		{
-			UIButton val = lastButton;
-			string text = "(未知按钮)";
-			if ((Object)(object)val != (Object)null)
-			{
-				text = ((Object)((Component)val).gameObject).name;
-				Transform parent = ((Component)val).transform.parent;
-				int num = 0;
-				while ((Object)(object)parent != (Object)null && num++ < 8)
-				{
-					text = ((Object)parent).name + "/" + text;
-					parent = parent.parent;
-				}
-			}
-			Plugin.Log.LogError($"UIButton.LateUpdate 抛异常，按钮路径：{text}；已修补的 transitions 累计 {repairedTransitions} 个；错误={__exception.GetType().Name}");
-		}
-		catch
-		{
-		}
-		return null;
 	}
 
 	public static void ForceHubSignStable()

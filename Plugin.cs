@@ -76,13 +76,14 @@ namespace DSPMolecularHub
 				RegisterHubTab();
 
 				// 原型：DSPCore Data/DataPostLoad 批量管线（稳定 ID + 模型/预制体深克隆 + 构建器）。
-				Mod.Data(RegisterContent, purpose: "MolecularHub 物品/模型/配方/科技");
-				Mod.DataPostLoad(OnLoadingFinished, purpose: "MolecularHub prefab 对齐/染色/图标");
+				Mod.Data(RegisterContent, o => o.Purpose = "MolecularHub 物品/模型/配方/科技");
+				Mod.DataPostLoad(OnLoadingFinished, o => o.Purpose = "MolecularHub prefab 对齐/染色/图标");
 				// 实体组件：按稳定物品键延迟解析运行期 ID；DSPCore 在实体创建/移除/存档时自动驱动 HubComponent。
-				Mod.ComponentForItem<HubComponent>(HubConst.ComponentKey, HubConst.StableItemKey);
+				Mod.RegisterComponentForItem<HubComponent>(HubConst.ComponentKey, HubConst.StableItemKey);
 
 				// 游戏级 Harmony 钩子统一经 DSPCore 条件补丁平台登记；安装顺序沿用旧版。
-				Mod.Patch(HubConst.GUID + ".game-hooks", InstallGameHooks, "MolecularHub 游戏运行时钩子（UI 接管/驱动/分拣器/仓库守护/配方显示）");
+				Mod.Patch(HubConst.GUID + ".game-hooks", InstallGameHooks,
+					p => p.Description = "MolecularHub 游戏运行时钩子（UI 接管/驱动/分拣器/仓库守护/配方显示）");
 
 				// 每帧轮询与退出清理改由 DSPCore.Lifecycle 托管，不再由 BaseUnityPlugin.Update 驱动。
 				Lifecycle.OnUpdate(OnDspCoreUpdate);
@@ -91,7 +92,6 @@ namespace DSPMolecularHub
 				Lifecycle.OnAfterLoad(OnAfterLoad);
 				Lifecycle.OnNewGame(OnNewGame);
 
-				IcarusInject.Install();
 				Log.LogDebug(string.Format("{0} {1} loaded on DSPCore {2} (mod={3}, root={4}).", HubConst.NAME, HubConst.VERSION, DspCore.Version, Mod.Guid, Mod.RootPath));
 			}
 			catch (Exception ex)
@@ -121,6 +121,10 @@ namespace DSPMolecularHub
 			HubCopyPaste.Install(Mod);
 			HubText.Install();
 			InserterBuildTipPatch.Install();
+#if DEBUG
+			// H-H3：Icarus 注入为开发期能力，且必须在主 Harmony 创建之后安装（统一单 Harmony 实例）。
+			IcarusInject.Install();
+#endif
 			Canvas.willRenderCanvases += Patches.ForceHubSignStableRender;
 		}
 
@@ -184,6 +188,7 @@ namespace DSPMolecularHub
 			{
 				Canvas.willRenderCanvases -= Patches.ForceHubSignStableRender;
 				Patches.HookFastTransfer(false);
+				ModConfig.Shutdown();
 				HubCopyPaste.ClearPending(null);
 				HubRegistry.ClearAll();
 				Harmony?.UnpatchSelf();
@@ -197,8 +202,7 @@ namespace DSPMolecularHub
 		/// <summary>DSPCore 原生自定义分页。位置使用第 4 行第 5 格并由 RuntimeTab 实际槽位编码；4405（或独立时 3405）经 MechanicalDawn 全部生成配方格位核对为空闲，也不与 Photon 的 3101/3102、4101/4102 冲突。</summary>
 		private static void RegisterHubTab()
 		{
-			global::DSPCore.Icons.FromResources(HubConst.TabIconId, Mod.Guid, HubConst.VanillaMk4Icon);
-			HubConst.RuntimeTab = Mod.AddTab(HubConst.TabId, "molecularHubName", HubConst.TabIconId, order: 0);
+			HubConst.RuntimeTab = Mod.RegisterTab(HubConst.TabId, "molecularHubName", HubConst.VanillaMk4Icon);
 		}
 
 		/// <summary>DSPCore CoreDataPhase.Data：全部原型通过构建器创建/克隆并绑定稳定键。</summary>
@@ -206,7 +210,12 @@ namespace DSPMolecularHub
 		{
 			Log.LogDebug("DSPCore 插件目录：" + Mod.RootPath);
 
-			ItemProtoBuilder hubBuilder = ctx.CloneBuilding(HubConst.StableItemKey, HubConst.VanillaMk4ItemId, nameKey: "molecularHubName", preferredId: HubConst.ItemId, modelIndex: HubConst.ModelId);
+			ItemProtoBuilder hubBuilder = ctx.CloneBuilding(
+					new ProtoStableId(HubConst.StableItemKey, HubConst.ItemId),
+					HubConst.VanillaMk4ItemId,
+					modelIndex: HubConst.ModelId)
+				.Name("molecularHubName")
+				.Icon(HubConst.VanillaMk4Icon);
 			hubBuilder
 				.Description("molecularHubDesc")
 				.StackSize(50)
@@ -230,18 +239,27 @@ namespace DSPMolecularHub
 					// CloneBuilding 深克隆原版 Mk.IV 预制体；这里把实例布局替换为 60 格仓库 + 8 游离槽所需的 prefab 字段。
 					WriteEnergy(prefab, "模型 " + HubConst.RuntimeModelId);
 				});
-			hubItem = hubBuilder.Build();
-			BindVanillaIcon("item", ProtoKind.Item, hubItem.ID);
+			hubItem = hubBuilder.Proto;
 			HubConst.RuntimeItemId = hubItem.ID;
 			HubConst.RuntimeModelId = hubItem.ModelIndex;
 			Log.LogDebug($"DSPCore 已登记枢纽物品：稳定键 {HubConst.StableItemKey} → 运行期 ID {hubItem.ID}，模型 {HubConst.RuntimeModelId}，请求模型 ID {HubConst.ModelId}");
 
-			RecipeProto recipeProto = ctx.CreateRecipe(HubConst.StableRecipeKey, ERecipeType.Assemble, timeSpend: 240, nameKey: "molecularHubName", preferredId: HubConst.RecipeId)
+			ItemAmount[] recipeInputs =
+			{
+				new ItemAmount(HubConst.BlueAssemblerId, 8),
+				new ItemAmount(HubConst.QuantumChipId, 16),
+				new ItemAmount(HubConst.WhiteClawId, 20)
+			};
+			ItemAmount[] recipeOutputs = { new ItemAmount(hubItem.ID, 1) };
+			RecipeProtoBuilder recipeBuilder = ctx.CreateRecipe(
+					new ProtoStableId(HubConst.StableRecipeKey, HubConst.RecipeId),
+					ERecipeType.Assemble,
+					seconds: 4.0,
+					inputs: recipeInputs,
+					outputs: recipeOutputs)
+				.Name("molecularHubName")
+				.Icon(HubConst.VanillaMk4Icon)
 				.Handcraft(true)
-				.Input(HubConst.BlueAssemblerId, 8)
-				.Input(HubConst.QuantumChipId, 16)
-				.Input(HubConst.WhiteClawId, 20)
-				.Output(hubItem.ID, 1)
 				.Configure(r =>
 				{
 					r.Description = "molecularHubRecipeDesc";
@@ -249,41 +267,28 @@ namespace DSPMolecularHub
 					r.Handcraft = true;
 					// 旧 CommonAPI 新建的配方没有置 Explicit；保持其图标/提示走产物物品的原始行为。
 					r.Explicit = false;
-				})
-				.Build();
-			BindVanillaIcon("recipe", ProtoKind.Recipe, recipeProto.ID);
+				});
+			RecipeProto recipeProto = recipeBuilder.Proto;
 			HubConst.RuntimeRecipeId = recipeProto.ID;
-			Log.LogDebug($"DSPCore 已登记枢纽配方：稳定键 {HubConst.StableRecipeKey} → 运行期 ID {recipeProto.ID}（材料 {HubConst.BlueAssemblerId}×8 / {HubConst.QuantumChipId}×16 / {HubConst.WhiteClawId}×20 → 枢纽×1，240 tick）");
+			Log.LogDebug($"DSPCore 已登记枢纽配方：稳定键 {HubConst.StableRecipeKey} → 运行期 ID {recipeProto.ID}（材料 {HubConst.BlueAssemblerId}×8 / {HubConst.QuantumChipId}×16 / {HubConst.WhiteClawId}×20 → 枢纽×1，{4.0} 秒）");
 
-			TechProto techProto = ctx.CreateTech(HubConst.StableTechKey, nameKey: "molecularHubName", hashNeeded: HubConst.HashNeeded, preferredId: HubConst.TechId)
+			TechProtoBuilder techBuilder = ctx.CreateTech(
+					new ProtoStableId(HubConst.StableTechKey, HubConst.TechId),
+					ResearchCost.Hash(HubConst.HashNeeded, new[] { new ItemAmount(HubConst.UniverseMatrixId, HubConst.MatrixItemPoints) }))
+				.Name("molecularHubName")
+				.Page(TechPage.Technology)
+				.Icon(HubConst.VanillaMk4Icon)
 				.Description("molecularHubTechDesc", "molecularHubTechConclusion")
-				.AsTechnology()
 				.PreTech(HubConst.TechPreTechId)
-				.Matrix(HubConst.UniverseMatrixId, HubConst.MatrixItemPoints)
 				.UnlockRecipe(recipeProto.ID)
 				.Position(HubConst.TechPosition.x, HubConst.TechPosition.y)
 				.Configure(t =>
 				{
 					t.PreTechs = new[] { HubConst.TechPreTechId };
 					t.PreTechsImplicit = Array.Empty<int>();
-				})
-				.Build();
-			BindVanillaIcon("tech", ProtoKind.Tech, techProto.ID);
+				});
+			TechProto techProto = techBuilder.Proto;
 			Log.LogDebug($"DSPCore 已登记枢纽科技：稳定键 {HubConst.StableTechKey} → 运行期 ID {techProto.ID}（前置 {HubConst.TechPreTechId}，矩阵 {HubConst.UniverseMatrixId}×{HubConst.MatrixItemPoints}，Hash {HubConst.HashNeeded}，解锁配方 {techProto.UnlockRecipes[0]}）");
-		}
-
-		/// <summary>
-		/// 构建器 .Icon(path) 会把路径解析到模组资源目录；原版 Resources 图标直接经 DSPCore.Icons.BindToProto
-		/// 保留原始路径。DataPostLoad 的 HubIcon.Apply 随后仍可覆盖物品自定义图标。
-		/// </summary>
-		private static void BindVanillaIcon(string kind, ProtoKind targetKind, int targetProtoId)
-		{
-			global::DSPCore.Icons.BindToProto(
-				id: HubConst.GUID + ".icon." + kind + ".hub",
-				ownerModGuid: Mod.Guid,
-				assetPath: HubConst.VanillaMk4Icon,
-				targetKind: targetKind,
-				targetProtoId: targetProtoId);
 		}
 
 		/// <summary>DSPCore CoreDataPhase.PostLoad：缓存/图标已重建完成后的收尾（对齐黑台配方等级、材质染色、自定义图标）。</summary>
@@ -296,7 +301,7 @@ namespace DSPMolecularHub
 			modelReady = true;
 			if (hubItem == null)
 			{
-				hubItem = ctx.FindItem(HubConst.RuntimeItemId);
+				ctx.TryGetItem(HubConst.RuntimeItemId, out hubItem);
 			}
 			if (hubItem == null)
 			{

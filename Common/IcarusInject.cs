@@ -1,3 +1,5 @@
+// H-H3：IcarusII 注入只用于开发自检/探针，Release 构建不带这段反射补丁。
+#if DEBUG
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -123,7 +125,12 @@ namespace DSPMolecularHub
 					return false;
 				}
 				MethodInfo postfix = template.MakeGenericMethod(valueType);
-				Harmony harmony = new Harmony(named ? HarmonyId : HarmonyIdFallback);
+				// H-H3：统一使用 Plugin.Harmony 主实例（IcarusInject.Install 在主 Harmony 创建之后调用）。
+				Harmony harmony = Plugin.Harmony;
+				if (harmony == null)
+				{
+					return false;
+				}
 				harmony.Patch(buildData, postfix: new HarmonyMethod(postfix));
 				return true;
 			}
@@ -358,3 +365,4 @@ namespace DSPMolecularHub
 		}
 	}
 }
+#endif

@@ -245,6 +245,21 @@ namespace DSPMolecularHub
 			}
 		}
 
+		/// <summary>H-H3：只处理指定的一台分拣器（不扫全池），用于 SetInserterInsertTarget 的关闭 needs 分支。</summary>
+		internal static void ClearCareNeedsForInserter(FactorySystem fs, int inserterId)
+		{
+			if (fs == null || fs.inserterPool == null || inserterId <= 0 || inserterId >= fs.inserterPool.Length)
+			{
+				return;
+			}
+			InserterComponent inserterComponent = fs.inserterPool[inserterId];
+			if (inserterComponent.id == inserterId && inserterComponent.careNeeds)
+			{
+				inserterComponent.careNeeds = false;
+				fs.inserterPool[inserterId] = inserterComponent;
+			}
+		}
+
 		internal static void MarkHub(PlanetFactory factory, int entityId)
 		{
 			if (factory == null || entityId <= 0)
@@ -344,17 +359,27 @@ namespace DSPMolecularHub
 			}
 			if (!NeedsEnabled)
 			{
-				List<HubComponent> all = HubRegistry.All;
-				if (all != null)
+				// H-H3：读档兜底改为单遍扫描 inserterPool（旧版对每个枢纽各扫一遍 = O(枢纽×分拣器)）。
+				int cleared = 0;
+				int limit = Mathf.Min(fs.inserterCursor, fs.inserterPool.Length);
+				for (int j = 1; j < limit; j++)
 				{
-					for (int j = 0; j < all.Count; j++)
+					InserterComponent inserterComponent = fs.inserterPool[j];
+					if (inserterComponent.id != j || inserterComponent.insertTarget <= 0 || !inserterComponent.careNeeds)
 					{
-						HubComponent hubComponent = all[j];
-						if (hubComponent != null && hubComponent.Factory == factory && hubComponent.entityId > 0)
-						{
-							RestoreVanillaInserters(factory, hubComponent.entityId);
-						}
+						continue;
 					}
+					if (!InserterNeeds.IsHubTarget(factory, inserterComponent.insertTarget) && HubRegistry.FindByEntity(factory, inserterComponent.insertTarget) == null)
+					{
+						continue;
+					}
+					inserterComponent.careNeeds = false;
+					fs.inserterPool[j] = inserterComponent;
+					cleared++;
+				}
+				if (cleared > 0)
+				{
+					Plugin.Log.LogDebug($"[needs] 读档兜底（单遍）：{cleared} 个指向枢纽的分拣器恢复原版入库逻辑");
 				}
 				return;
 			}
@@ -471,7 +496,8 @@ namespace DSPMolecularHub
 				}
 				if (!InserterNeeds.NeedsEnabled)
 				{
-					InserterNeeds.RestoreVanillaInserters(factory, insertTarget);
+					// H-H3：只清这一台分拣器的 careNeeds，不再每次重绑都全池扫描。
+					InserterNeeds.ClearCareNeedsForInserter(__instance, inserterId);
 					return;
 				}
 				hub.PushNeedsToEntity();

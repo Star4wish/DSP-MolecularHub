@@ -142,7 +142,8 @@ namespace DSPMolecularHub
 
 		public const string TintHexGold = "#ECBD34";
 
-		public static readonly HashSet<ERecipeType> AllowedRecipeTypes = new HashSet<ERecipeType>
+		/// <summary>默认白名单：原版四类可加工配方（制造/化工/精炼/冶炼）。</summary>
+		public static readonly HashSet<ERecipeType> DefaultAllowedRecipeTypes = new HashSet<ERecipeType>
 		{
 			ERecipeType.Assemble,
 			ERecipeType.Chemical,
@@ -150,15 +151,43 @@ namespace DSPMolecularHub
 			ERecipeType.Smelt
 		};
 
+		// 0.3.0（与 DSP-PyPort / RecipeSlots 等共存）：额外放行的 ERecipeType 数值白名单。
+		// 由 ModConfig 的 Compatibility/extraRecipeTypes 配置键（逗号分隔整数）在启动时装载。
+		// 原版不想接受 Particle/Exchange/PhotonStore/Fractionate 这些非制造类，默认不放行。
+		private static readonly HashSet<ERecipeType> extraAllowedRecipeTypes = new HashSet<ERecipeType>();
+
 		public static ERecipeType HubRecipeType = ERecipeType.Assemble;
+
+		/// <summary>装载额外的 ERecipeType 白名单（只接受非负整数，0/Research/非法值忽略）。</summary>
+		public static void ConfigureExtraRecipeTypes(string spec)
+		{
+			extraAllowedRecipeTypes.Clear();
+			if (string.IsNullOrEmpty(spec))
+			{
+				return;
+			}
+			string[] parts = spec.Split(new char[] { ',', ';', ' ', '|', '，', '；' }, StringSplitOptions.RemoveEmptyEntries);
+			for (int i = 0; i < parts.Length; i++)
+			{
+				int value;
+				if (int.TryParse(parts[i].Trim(), out value) && value > 0 && value != (int)ERecipeType.None && value != (int)ERecipeType.Research)
+				{
+					extraAllowedRecipeTypes.Add((ERecipeType)value);
+				}
+			}
+		}
 
 		public static bool IsRecipeTypeAllowed(ERecipeType type)
 		{
-			if (type == ERecipeType.None || type - 7 <= ERecipeType.Smelt || type == ERecipeType.Research)
+			if (type == ERecipeType.None || type == ERecipeType.Research)
 			{
 				return false;
 			}
-			return true;
+			if (DefaultAllowedRecipeTypes.Contains(type))
+			{
+				return true;
+			}
+			return extraAllowedRecipeTypes.Contains(type);
 		}
 	}
 }

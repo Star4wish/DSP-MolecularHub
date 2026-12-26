@@ -11,5 +11,8 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="..\..\Save\HubStateCodec.cs" Link="HubStateCodec.cs" />
+    <Compile Include="..\..\Save\HubCopyPayloadCodec.cs" Link="HubCopyPayloadCodec.cs" />
+    <Compile Include="..\..\Save\HubTemplateCodec.cs" Link="HubTemplateCodec.cs" />
+    <Compile Include="..\..\Core\HubPureMath.cs" Link="HubPureMath.cs" />
   </ItemGroup>
 </Project>

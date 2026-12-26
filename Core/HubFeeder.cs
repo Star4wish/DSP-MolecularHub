@@ -21,13 +21,16 @@ namespace DSPMolecularHub
 		// 供产物继承增产点数用。-1 = 该输入本会话尚未喂入过。
 		// 不依赖 incServed/served 历史比值：镜像查看/手动收料等历史路径会留下孤儿点数，
 		// 用历史比值会把产物等级算虚高（用户实测"稳定 5 点"）。
+		// 0.3.0 H-M1：数组长度跟随配方 requires.Length（RecipeSlots 等超宽配方 >8 输入也能记全），
+		// 不再固定 8 项。快照随存档按槽保存长度（HubStateCodec v2）。
 		private readonly int[][] slotFeedLevels = new int[8][];
 
-		// 0.2.2：快照随存档保存（8 槽 × 8 输入扁平数组；原版单个配方最多 6 种输入，8 足够留余量）。
-		private const int MaxInputsPerSlot = 8;
+		// 0.3.1 UI 重构：运行时最近一次实际入库产物的批次等级（-1 = 尚未产出/已清槽），不入档。
+		private readonly int[] lastOutputLevel = { -1, -1, -1, -1, -1, -1, -1, -1 };
 
-		// 0.2.1：QS 的产物升品 roll（R-2 建筑品质）。反射调用，QS 未安装/反射失败时回退为无升品。
-		private static System.Reflection.MethodInfo qsRollCycleQuality;
+		// 0.2.1：QS 的产物升品 roll（R-2 建筑品质）。H-H3：反射查找后缓存强类型委托，
+		// 避免每次产物出货 MethodInfo.Invoke 的装箱/反射开销；QS 未安装/反射失败时回退为无升品。
+		private static Func<int, int, int, int> qsRollCycleQuality;
 
 
 
@@ -35,11 +38,12 @@ namespace DSPMolecularHub
 
 		// 0.2.1：QS 建筑品质加速（P3 等价）。QS 的加速是改 AssemblerComponent.InternalUpdate 的 power 参数，
 		// 按 __instance.entityId 查品质；本 MOD 的槽位是 entityId=0 的游离组件，QS 必然跳过 → 必须自己实现。
-		private static bool qsSpeedLookupDone;
-		private static System.Reflection.MethodInfo qsGetBuildingInc;
-		private static System.Reflection.MethodInfo qsSpeedFactorFor;
-		private static System.Reflection.MethodInfo qsSpeedBonusFrom;
+		private static int qsQualityLookupTries;
+		private static Func<int, int, byte> qsGetBuildingInc;
+		private static Func<int, bool, float, float, float> qsSpeedFactorFor;
+		private static Func<int, double> qsSpeedBonusFrom;
 		private static System.Reflection.PropertyInfo qsValueProp;
+		private static int qsSpeedApplyTicks;
 		private static object qsSpeedBonusSwitch;
 		private static object qsSpeedMode;
 		private static object qsSpeedPerPoint;
@@ -60,16 +64,30 @@ namespace DSPMolecularHub
 			int num = 0;
 			lock (StorageMutex(st))
 			{
+				// H-C2：只有本 tick 真的发生取料/入库才清 lastFullItem；
+				// 之前每 tick 无条件清 -1 会让分拣器 InsertInto 每帧重扫整仓。
+				bool changed = false;
 				for (int i = 0; i < slotIds.Length; i++)
 				{
 					if (!TryGetSlotRef(fs, i, out var slot) || slot.recipeId == 0 || slot.recipeExecuteData == null)
 					{
 						continue;
 					}
-					FeedSlotFromStorage(st, i, ref slot);
-					num += PushSlotProductsToStorage(st, i, ref slot);
+					if (FeedSlotFromStorage(st, i, ref slot))
+					{
+						changed = true;
+					}
+					int pushed = PushSlotProductsToStorage(st, i, ref slot);
+					if (pushed > 0)
+					{
+						changed = true;
+						num += pushed;
+					}
 				}
-				st.lastFullItem = -1;
+				if (changed)
+				{
+					st.lastFullItem = -1;
+				}
 			}
 			if (feederTickLogs < 3)
 			{
@@ -93,14 +111,16 @@ namespace DSPMolecularHub
 			return feederMutexFallback;
 		}
 
-		private void FeedSlotFromStorage(StorageComponent st, int index, ref AssemblerComponent slot)
+		private bool FeedSlotFromStorage(StorageComponent st, int index, ref AssemblerComponent slot)
 		{
 			int[] requires = slot.recipeExecuteData.requires;
 			int[] requireCounts = slot.recipeExecuteData.requireCounts;
 			if (requires == null || slot.served == null)
 			{
-				return;
+				return false;
 			}
+			// H-M1：喂入等级数组长度 = 本配方 requires.Length（每次补料前按当前配方校正）。
+			int[] levels = EnsureSlotFeedLevels(index, requires.Length);
 			bool flag = false;
 			for (int i = 0; i < requires.Length && i < slot.served.Length; i++)
 			{
@@ -126,34 +146,50 @@ namespace DSPMolecularHub
 					slot.incServed[i] += inc;
 				}
 				// 0.2.1：记录本 tick 喂入物品的实际平均点数（喂入流等级，免疫历史孤儿点数）。
-				int num4 = ((inc + (num3 >> 1)) / num3);
-				int num5 = MaxIncLevel();
-				if (num4 > num5)
+				int num4 = HubPureMath.FeedLevelFromBatch(inc, num3, MaxIncLevel());
+				if (levels != null && i < levels.Length)
 				{
-					num4 = num5;
-				}
-				if (num4 < 0)
-				{
-					num4 = 0;
-				}
-				if (slotFeedLevels[index] == null)
-				{
-					int[] array2 = new int[8];
-					for (int k = 0; k < 8; k++)
-					{
-						array2[k] = -1;
-					}
-					slotFeedLevels[index] = array2;
-				}
-				if (i < slotFeedLevels[index].Length)
-				{
-					slotFeedLevels[index][i] = num4;
+					levels[i] = num4;
 				}
 				flag = true;
 			}
 			if (flag)
 			{
 				WriteSlot(factory.factorySystem, index, ref slot);
+			}
+			return flag;
+		}
+
+		/// <summary>H-M1：确保槽位喂入等级数组与 requires 等长（按需创建，-1 表示未喂入）。</summary>
+		private int[] EnsureSlotFeedLevels(int index, int inputCount)
+		{
+			if (index < 0 || index >= slotFeedLevels.Length || inputCount < 0)
+			{
+				return null;
+			}
+			int[] levels = slotFeedLevels[index];
+			if (levels == null || levels.Length != inputCount)
+			{
+				levels = new int[inputCount];
+				for (int i = 0; i < inputCount; i++)
+				{
+					levels[i] = -1;
+				}
+				slotFeedLevels[index] = levels;
+			}
+			return levels;
+		}
+
+		/// <summary>H-M1：换配方/清配方时清掉该槽位的喂入等级快照，避免旧配方等级污染新配方产物。</summary>
+		internal void ClearSlotFeedLevels(int index)
+		{
+			if (index >= 0 && index < slotFeedLevels.Length)
+			{
+				slotFeedLevels[index] = null;
+			}
+			if (index >= 0 && index < lastOutputLevel.Length)
+			{
+				lastOutputLevel[index] = -1;
 			}
 		}
 
@@ -189,6 +225,9 @@ namespace DSPMolecularHub
 						// PickFrom 时附加；本 MOD 直接搬 produced[]，必须自己补上 inc。
 						st.grids[i].inc += num3 * incLevel;
 					}
+					// H-C2：直接改格内容后两个缓存都必须失效：lastEmptyItem 可能还指着刚写满的格，
+					// lastFullItem 可能还指着刚写入的空格（只在确实写入时清）。
+					st.lastEmptyItem = -1;
 					st.lastFullItem = -1;
 					st.NotifyStorageChange();
 					return num3;
@@ -270,57 +309,51 @@ namespace DSPMolecularHub
 				return -1;
 			}
 			int have = slot.served[i];
-			if (have <= 0)
-			{
-				return -1;
-			}
 			int inc = ((slot.incServed != null && i < slot.incServed.Length) ? slot.incServed[i] : 0);
-			if (inc <= 0)
-			{
-				return 0;
-			}
-			return (inc + (have >> 1)) / have;
+			return HubPureMath.DerivedServedLevel(have, inc);
 		}
 
-		/// <summary>0.2.2：导出喂入等级快照（8 × 8 扁平，-1 = 该输入没有喂入记录），写进存档尾块。</summary>
-		public int[] ExportSlotFeedLevels()
+		/// <summary>0.3.0 H-M1：导出喂入等级快照——每个槽位按自身配方输入数保存（null/空数组 = 无记录）。</summary>
+		public int[][] ExportSlotFeedLevels()
 		{
-			int[] array = new int[8 * MaxInputsPerSlot];
+			int[][] array = new int[8][];
 			for (int i = 0; i < 8; i++)
 			{
 				int[] levels = slotFeedLevels[i];
-				for (int j = 0; j < MaxInputsPerSlot; j++)
+				if (levels == null || levels.Length == 0)
 				{
-					array[i * MaxInputsPerSlot + j] = ((levels != null && j < levels.Length) ? levels[j] : -1);
+					array[i] = new int[0];
+					continue;
 				}
+				int[] copy = new int[levels.Length];
+				Array.Copy(levels, copy, levels.Length);
+				array[i] = copy;
 			}
 			return array;
 		}
 
-		/// <summary>0.2.2：读档恢复喂入等级快照；旧存档没有这个字段（空数组）时保持“未知”，
-		/// 交给 <see cref="DerivedServedLevel"/> 从 served/incServed 推导。</summary>
-		public void AdoptSlotFeedLevels(int[] flat)
+		/// <summary>0.3.0 H-M1：读档恢复喂入等级快照；空/缺失的槽位保持“未知”，
+		/// 交给 <see cref="DerivedServedLevel"/> 从 served/incServed 推导。
+		/// 这同时兜住旧 v1 存档与“读档后槽位满料不再补料 → 0 点产物”的旧缺陷。</summary>
+		public void AdoptSlotFeedLevels(int[][] saved)
 		{
-			if (flat == null || flat.Length < 8 * MaxInputsPerSlot)
+			if (saved == null)
 			{
 				return;
 			}
 			int max = MaxIncLevel();
-			for (int i = 0; i < 8; i++)
+			for (int i = 0; i < 8 && i < saved.Length; i++)
 			{
-				int[] levels = slotFeedLevels[i];
-				if (levels == null)
+				int[] flat = saved[i];
+				if (flat == null || flat.Length == 0)
 				{
-					levels = new int[MaxInputsPerSlot];
-					for (int k = 0; k < MaxInputsPerSlot; k++)
-					{
-						levels[k] = -1;
-					}
-					slotFeedLevels[i] = levels;
+					slotFeedLevels[i] = null;
+					continue;
 				}
-				for (int j = 0; j < MaxInputsPerSlot && j < levels.Length; j++)
+				int[] levels = new int[flat.Length];
+				for (int j = 0; j < flat.Length; j++)
 				{
-					int value = flat[i * MaxInputsPerSlot + j];
+					int value = flat[j];
 					if (value < 0)
 					{
 						levels[j] = -1;
@@ -330,6 +363,7 @@ namespace DSPMolecularHub
 						levels[j] = ((value > max) ? max : value);
 					}
 				}
+				slotFeedLevels[i] = levels;
 			}
 		}
 
@@ -349,11 +383,7 @@ namespace DSPMolecularHub
 			{
 				try
 				{
-					object obj = qsRollCycleQuality.Invoke(null, new object[3] { planetId, entityId, inputLevel });
-					if (obj is int)
-					{
-						return (int)obj;
-					}
+					return qsRollCycleQuality(planetId, entityId, inputLevel);
 				}
 				catch
 				{
@@ -362,21 +392,24 @@ namespace DSPMolecularHub
 			return QsLocalCycleUpgrade(planetId, entityId, inputLevel);
 		}
 
-		private static bool qsUpgradeLookupDone;
 		private static int qsUpgradeLookupTries;
 		private static int qsUpgradeWarned;
 
 		/// <summary>升品 roll 的反射查找：允许重试（QS 可能晚于本 MOD 加载），失败改用本地同规则 roll。</summary>
 		private static void InitQsUpgradeReflection()
 		{
-			if (qsUpgradeLookupDone)
+			if (qsRollCycleQuality != null)
 			{
 				return;
 			}
 			if (qsUpgradeLookupTries >= 5)
 			{
-				qsUpgradeLookupDone = true;
-				return;
+				// H-H3：QS 可能晚于本 MOD 加载——失败 5 次后不再停死，改为每 60 个逻辑 tick 重试一次。
+				if (Patches.DriveTicks % 60 != 0)
+				{
+					return;
+				}
+				qsUpgradeLookupTries = 0;
 			}
 			qsUpgradeLookupTries++;
 			try
@@ -398,11 +431,21 @@ namespace DSPMolecularHub
 				}
 				if (type != null)
 				{
-					qsRollCycleQuality = type.GetMethod("RollCycleQuality", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[3] { typeof(int), typeof(int), typeof(int) }, null);
+					System.Reflection.MethodInfo method = type.GetMethod("RollCycleQuality", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[3] { typeof(int), typeof(int), typeof(int) }, null);
+					if (method != null)
+					{
+						try
+						{
+							qsRollCycleQuality = (Func<int, int, int, int>)Delegate.CreateDelegate(typeof(Func<int, int, int, int>), method);
+						}
+						catch
+						{
+							qsRollCycleQuality = null;
+						}
+					}
 				}
 				if (qsRollCycleQuality != null)
 				{
-					qsUpgradeLookupDone = true;
 					Plugin.Log.LogDebug("[inc] 已接入 DSPQualitySystem 的升品 roll（RollCycleQuality）");
 				}
 				else if (qsUpgradeWarned++ < 3)
@@ -426,11 +469,7 @@ namespace DSPMolecularHub
 			{
 				try
 				{
-					object obj = qsSpeedBonusFrom.Invoke(null, new object[1] { buildingInc });
-					if (obj is double)
-					{
-						return (float)(double)obj;
-					}
+					return (float)qsSpeedBonusFrom(buildingInc);
 				}
 				catch
 				{
@@ -530,11 +569,20 @@ namespace DSPMolecularHub
 
 		private static void InitQsQualityReflection()
 		{
-			if (qsSpeedLookupDone)
+			if (qsGetBuildingInc != null && (qsSpeedFactorFor != null || qsSpeedBonusFrom != null))
 			{
 				return;
 			}
-			qsSpeedLookupDone = true;
+			// H-H3：QS 可能晚于本 MOD 加载；失败 5 次后不再永久停死，改为每 60 个逻辑 tick 重试一次。
+			if (qsQualityLookupTries >= 5)
+			{
+				if (Patches.DriveTicks % 60 != 0)
+				{
+					return;
+				}
+				qsQualityLookupTries = 0;
+			}
+			qsQualityLookupTries++;
 			try
 			{
 				Type dataType = null;
@@ -569,12 +617,45 @@ namespace DSPMolecularHub
 				}
 				if (dataType != null)
 				{
-					qsGetBuildingInc = dataType.GetMethod("GetBuildingInc", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[2] { typeof(int), typeof(int) }, null);
+					System.Reflection.MethodInfo method = dataType.GetMethod("GetBuildingInc", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[2] { typeof(int), typeof(int) }, null);
+					if (method != null)
+					{
+						try
+						{
+							qsGetBuildingInc = (Func<int, int, byte>)Delegate.CreateDelegate(typeof(Func<int, int, byte>), method);
+						}
+						catch
+						{
+							qsGetBuildingInc = null;
+						}
+					}
 				}
 				if (mathType != null)
 				{
-					qsSpeedFactorFor = mathType.GetMethod("SpeedFactorFor", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[4] { typeof(int), typeof(bool), typeof(float), typeof(float) }, null);
-					qsSpeedBonusFrom = mathType.GetMethod("SpeedBonusFrom", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[1] { typeof(int) }, null);
+					System.Reflection.MethodInfo method2 = mathType.GetMethod("SpeedFactorFor", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[4] { typeof(int), typeof(bool), typeof(float), typeof(float) }, null);
+					if (method2 != null)
+					{
+						try
+						{
+							qsSpeedFactorFor = (Func<int, bool, float, float, float>)Delegate.CreateDelegate(typeof(Func<int, bool, float, float, float>), method2);
+						}
+						catch
+						{
+							qsSpeedFactorFor = null;
+						}
+					}
+					System.Reflection.MethodInfo method3 = mathType.GetMethod("SpeedBonusFrom", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static, null, new Type[1] { typeof(int) }, null);
+					if (method3 != null)
+					{
+						try
+						{
+							qsSpeedBonusFrom = (Func<int, double>)Delegate.CreateDelegate(typeof(Func<int, double>), method3);
+						}
+						catch
+						{
+							qsSpeedBonusFrom = null;
+						}
+					}
 				}
 				if (cfgType != null)
 				{
@@ -642,15 +723,7 @@ namespace DSPMolecularHub
 			}
 			try
 			{
-				object obj = qsGetBuildingInc.Invoke(null, new object[2] { planetId, entityId });
-				if (obj is byte)
-				{
-					return (byte)obj;
-				}
-				if (obj is int)
-				{
-					return (int)obj;
-				}
+				return qsGetBuildingInc(planetId, entityId);
 			}
 			catch
 			{
@@ -684,23 +757,15 @@ namespace DSPMolecularHub
 					object max = QsValueOf(qsSpeedMaxBonus);
 					float perPoint = ((per is float) ? (float)per : 2f);
 					float maxBonus = ((max is float) ? (float)max : 50f);
-					object obj = qsSpeedFactorFor.Invoke(null, new object[4] { buildingInc, curve, perPoint, maxBonus });
-					if (obj is float)
+					float factor = qsSpeedFactorFor(buildingInc, curve, perPoint, maxBonus);
+					if (factor > 0f)
 					{
-						float factor = (float)obj;
-						if (factor > 0f)
-						{
-							return factor;
-						}
+						return factor;
 					}
 				}
 				if (qsSpeedBonusFrom != null)
 				{
-					object obj2 = qsSpeedBonusFrom.Invoke(null, new object[1] { buildingInc });
-					if (obj2 is double)
-					{
-						return (float)(1.0 + (double)obj2 / 100.0);
-					}
+					return (float)(1.0 + qsSpeedBonusFrom(buildingInc) / 100.0);
 				}
 			}
 			catch
@@ -719,6 +784,13 @@ namespace DSPMolecularHub
 			}
 			InitQsQualityReflection();
 			if (qsGetBuildingInc == null)
+			{
+				return;
+			}
+			// H-H3：建筑品质→槽速只在每 60 个逻辑 tick（约 1 秒）重算一次，首次立即应用。
+			// 槽速换档本身会写入装配组件，避免每 tick 反射调用 + 重复比较。
+			qsSpeedApplyTicks++;
+			if (qsSpeedApplyTicks > 1 && qsSpeedApplyTicks % 60 != 0)
 			{
 				return;
 			}
@@ -787,6 +859,7 @@ namespace DSPMolecularHub
 			}
 			if (num > 0)
 			{
+				lastOutputLevel[index] = level;
 				WriteSlot(factory.factorySystem, index, ref slot);
 			}
 			return num;
@@ -837,6 +910,14 @@ namespace DSPMolecularHub
 
 		private int AddToStorage(int itemId, int count, int inc)
 		{
+			int remainInc;
+			return AddToStorage(itemId, count, inc, out remainInc);
+		}
+
+		/// <summary>H-C6：入库保留 out remainInc——装不下的余量连同点数由调用方退给玩家，不能丢点。</summary>
+		private int AddToStorage(int itemId, int count, int inc, out int remainInc)
+		{
+			remainInc = ((inc < 0) ? 0 : inc);
 			if (itemId <= 0 || count <= 0)
 			{
 				return 0;
@@ -848,8 +929,8 @@ namespace DSPMolecularHub
 			}
 			lock (StorageMutex(st))
 			{
-				int remainInc;
-				int num = st.AddItem(itemId, count, inc, out remainInc, false);
+				int pendingInc = remainInc;
+				int num = st.AddItem(itemId, count, pendingInc, out remainInc, false);
 				if (num > 0)
 				{
 					st.lastFullItem = -1;
@@ -1246,14 +1327,17 @@ namespace DSPMolecularHub
 			{
 				return;
 			}
-			for (int i = 1; i < Mathf.Min(fs.assemblerCount, fs.assemblerPool.Length); i++)
+			// H-C4：扫到 assemblerCursor（包含已释放/回收的池位），而不是只扫活跃计数 assemblerCount；
+			// 且只有一个有效 hubPcId 时才按 pcId 认领游离槽，避免 hubPcId=0 时把别人的 pcId=0 组件误收。
+			int poolScanLimit = Mathf.Min(fs.assemblerCursor, fs.assemblerPool.Length);
+			for (int i = 1; i < poolScanLimit; i++)
 			{
 				if (fs.assemblerPool[i].id != i || IsSlotRegistered(i))
 				{
 					continue;
 				}
 				bool flag = fs.assemblerPool[i].entityId == entityId;
-				if (!flag && HubConst.StorageMode)
+				if (!flag && HubConst.StorageMode && hubPcId > 0)
 				{
 					flag = fs.assemblerPool[i].entityId == 0 && fs.assemblerPool[i].pcId == hubPcId;
 				}
@@ -1289,26 +1373,50 @@ namespace DSPMolecularHub
 			return false;
 		}
 
-		/// <summary>枢纽被删除时调用：先把物品全部退给玩家，再回收槽位组件。</summary>
+		/// <summary>组件被移除时调用：只负责校验并回收 8 个槽位组件。
+		/// H-H3：玩家物品退款移到 PlanetFactory.TakeBackItemsInEntity 前缀（拆除由玩家触发时才跨星退背包），
+		/// 避免黑雾摧毁/其它卸载路径越权退款；这里绝不能再调原版退款，否则会和拆除退款重复。</summary>
 		public void OnRemoved(PlanetFactory planet)
 		{
 			FactorySystem fs = ((planet != null) ? planet.factorySystem : null);
-			try
-			{
-				RefundAllToPlayer(fs);
-			}
-			catch (Exception ex)
-			{
-				Plugin.Log.LogWarning("[P1] 拆除枢纽退还物品失败（可能部分丢失）：" + ex);
-			}
-			if (fs != null)
+			if (fs != null && fs.assemblerPool != null)
 			{
 				for (int i = 0; i < slotIds.Length; i++)
 				{
-					if (slotIds[i] > 0)
+					int poolId = slotIds[i];
+					slotIds[i] = 0;
+					if (poolId <= 0 || poolId >= fs.assemblerPool.Length)
 					{
-						fs.RemoveAssemblerComponent(slotIds[i]);
-						slotIds[i] = 0;
+						continue;
+					}
+					AssemblerComponent component = fs.assemblerPool[poolId];
+					if (component.id != poolId)
+					{
+						continue;
+					}
+					if (HubConst.StorageMode)
+					{
+						// 只回收属于本枢纽的游离槽：entityId=0 且 pcId 与枢纽一致（hubPcId 未知时退回按 entityId=0 判定）。
+						if (component.entityId != 0)
+						{
+							continue;
+						}
+						if (hubPcId > 0 && component.pcId != hubPcId)
+						{
+							continue;
+						}
+					}
+					else if (component.entityId != entityId)
+					{
+						continue;
+					}
+					try
+					{
+						fs.RemoveAssemblerComponent(poolId);
+					}
+					catch (Exception ex)
+					{
+						Plugin.Log.LogWarning("[P1] 回收槽位组件 " + poolId + " 失败：" + ex.Message);
 					}
 				}
 			}
@@ -1358,10 +1466,25 @@ namespace DSPMolecularHub
 			}
 			return false;
 		}
+		/// <summary>H-H3：玩家拆除路径（PlanetFactory.TakeBackItemsInEntity 前缀）专用退款入口，
+		/// 使用原版传入的玩家；黑雾/卸载的 OnRemoved 不再调用它。</summary>
+		internal void RefundAllToPlayerForRemoval(Player player)
+		{
+			if (player == null)
+			{
+				return;
+			}
+			RefundAllToPlayerCore((factory != null) ? factory.factorySystem : null, player);
+		}
+
 		/// <summary>把枢纽内的所有物品退还给玩家：槽位缓冲 + 仓库格。</summary>
 		private void RefundAllToPlayer(FactorySystem fs)
 		{
-			Player mainPlayer = GameMain.mainPlayer;
+			RefundAllToPlayerCore(fs, GameMain.mainPlayer);
+		}
+
+		private void RefundAllToPlayerCore(FactorySystem fs, Player mainPlayer)
+		{
 			if (mainPlayer == null)
 			{
 				return;
@@ -1442,11 +1565,12 @@ namespace DSPMolecularHub
 							continue;
 						}
 						int inc = ((assemblerComponent.incServed != null && i < assemblerComponent.incServed.Length) ? assemblerComponent.incServed[i] : 0);
-						int num2 = AddToStorage(requires[i], num, inc);
+						int remainInc;
+						int num2 = AddToStorage(requires[i], num, inc, out remainInc);
 						if (num2 < num)
 						{
 							int remain = num - num2;
-							GiveToPlayer(mainPlayer, requires[i], remain, inc * remain / num, entityId);
+							GiveToPlayer(mainPlayer, requires[i], remain, remainInc, entityId);
 						}
 					}
 				}
@@ -1461,11 +1585,12 @@ namespace DSPMolecularHub
 							continue;
 						}
 						int inc = level * num;
-						int num2 = AddToStorage(requires[i], num, inc);
+						int remainInc;
+						int num2 = AddToStorage(requires[i], num, inc, out remainInc);
 						if (num2 < num)
 						{
 							int remain = num - num2;
-							GiveToPlayer(mainPlayer, requires[i], remain, inc * remain / num, entityId);
+							GiveToPlayer(mainPlayer, requires[i], remain, remainInc, entityId);
 						}
 					}
 				}
@@ -1480,11 +1605,12 @@ namespace DSPMolecularHub
 							continue;
 						}
 						int inc = level * num3;
-						int num4 = AddToStorage(products[j], num3, inc);
+						int remainInc;
+						int num4 = AddToStorage(products[j], num3, inc, out remainInc);
 						if (num4 < num3)
 						{
 							int remain = num3 - num4;
-							GiveToPlayer(mainPlayer, products[j], remain, inc * remain / num3, entityId);
+							GiveToPlayer(mainPlayer, products[j], remain, remainInc, entityId);
 						}
 					}
 				}
@@ -1554,10 +1680,6 @@ namespace DSPMolecularHub
 		/// <summary>槽位配方被外部（存档/其他 MOD/直接改组件）改动时，清缓冲并记录。</summary>
 		private void DetectExternalRecipeChanges()
 		{
-			if (HubWindow.IsSlotMirrorActive)
-			{
-				return;
-			}
 			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
 			if (fs == null || fs.assemblerPool == null)
 			{
@@ -1592,6 +1714,8 @@ namespace DSPMolecularHub
 				}
 				assemblerComponent.time = 0;
 				fs.assemblerPool[num] = assemblerComponent;
+				// H-M1：外部改配方同样清喂入等级快照。
+				ClearSlotFeedLevels(i);
 				flag = true;
 				Plugin.Log.LogDebug($"[recipe] 槽位 {i}（池 {num}）配方被外部改为 {recipeId}：已清空缓冲");
 			}
@@ -1636,11 +1760,13 @@ namespace DSPMolecularHub
 				{
 					continue;
 				}
-				int num4 = AddToStorage(num2, num3, inc);
+				int remainInc;
+				int num4 = AddToStorage(num2, num3, inc, out remainInc);
 				num += num4;
 				if (num4 < num3)
 				{
-					GiveToPlayer(player, num2, num3 - num4, entityId);
+					// H-C6：快速投料装不下时，余量必须带 remainInc 退回原主人背包（旧版按 0 点退，点数丢失）。
+					GiveToPlayer(player, num2, num3 - num4, remainInc, entityId);
 				}
 			}
 			return num;
@@ -1684,7 +1810,8 @@ namespace DSPMolecularHub
 				int num4 = TakeFromStorage(itemId2, HubConst.BusCapPerItem, out inc);
 				if (num4 > 0)
 				{
-					GiveToPlayer(player, itemId2, num4, entityId);
+					// H-C6：快速取出带点交还给玩家（旧版 4 参 GiveToPlayer 把 inc 全丢了）。
+					GiveToPlayer(player, itemId2, num4, inc, entityId);
 					num3 += num4;
 				}
 			}
@@ -1727,6 +1854,481 @@ namespace DSPMolecularHub
 				}
 			}
 			return false;
+		}
+
+		// ===== UI 重构：模块 A 只读快照、增产策略与聚合接口 =====
+
+		/// <summary>只读无副作用输出阻塞判定：存在积压产物且仓库内无任何未满筛选格时返回 true。</summary>
+		internal bool IsSlotOutputBlocked(int index)
+		{
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (fs == null || !TryGetSlotRef(fs, index, out var slot))
+			{
+				return false;
+			}
+			if (slot.recipeId <= 0 || slot.recipeExecuteData == null || slot.produced == null)
+			{
+				return false;
+			}
+			int[] products = slot.recipeExecuteData.products;
+			if (products == null)
+			{
+				return false;
+			}
+			StorageComponent st = EnsureStorage();
+			if (st == null || st.grids == null)
+			{
+				return false;
+			}
+			int count = Mathf.Min(products.Length, slot.produced.Length);
+			bool hasAnyBackedUp = false;
+			for (int p = 0; p < count; p++)
+			{
+				if (products[p] > 0 && slot.produced[p] > 0)
+				{
+					hasAnyBackedUp = true;
+					break;
+				}
+			}
+			if (!hasAnyBackedUp)
+			{
+				return false;
+			}
+			lock (StorageMutex(st))
+			{
+				int size = Mathf.Min(st.size, st.grids.Length);
+				for (int p = 0; p < count; p++)
+				{
+					int itemId = products[p];
+					if (itemId <= 0 || slot.produced[p] <= 0)
+					{
+						continue;
+					}
+					bool hasSpace = false;
+					for (int g = 0; g < size; g++)
+					{
+						if (st.grids[g].filter != itemId)
+						{
+							continue;
+						}
+						int maxStack = ((st.grids[g].stackSize > 0) ? st.grids[g].stackSize : 1);
+						if (st.grids[g].count < maxStack)
+						{
+							hasSpace = true;
+							break;
+						}
+					}
+					if (!hasSpace)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		internal bool IsHubPowered()
+		{
+			if (factory == null || factory.entityPool == null || entityId <= 0 || entityId >= factory.entityPool.Length)
+			{
+				return false;
+			}
+			int powerConId = factory.entityPool[entityId].powerConId;
+			PowerSystem powerSystem = factory.powerSystem;
+			if (powerConId <= 0 || powerSystem == null || powerSystem.consumerPool == null || powerConId >= powerSystem.consumerPool.Length)
+			{
+				return false;
+			}
+			PowerConsumerComponent pc = powerSystem.consumerPool[powerConId];
+			if (pc.id != powerConId)
+			{
+				return false;
+			}
+			int networkId = pc.networkId;
+			if (networkId <= 0)
+			{
+				return false;
+			}
+			if (powerSystem.netPool == null || networkId >= powerSystem.netPool.Length || powerSystem.netPool[networkId] == null)
+			{
+				return false;
+			}
+			if (powerSystem.netPool[networkId].consumerRatio <= 0.0)
+			{
+				return false;
+			}
+			if (powerSystem.networkServes != null && networkId < powerSystem.networkServes.Length && powerSystem.networkServes[networkId] <= 0f)
+			{
+				return false;
+			}
+			return true;
+		}
+
+		/// <summary>供 UI 读取的单槽喂入等级；所有有效输入均无记录且无法推导时返回 -1。</summary>
+		private int GetDisplayFeedLevel(int slotIndex, ref AssemblerComponent slot)
+		{
+			RecipeExecuteData data = slot.recipeExecuteData;
+			int[] requires = ((data != null) ? data.requires : null);
+			if (requires == null || requires.Length == 0)
+			{
+				return -1;
+			}
+			int[] levels = ((slotIndex >= 0 && slotIndex < slotFeedLevels.Length) ? slotFeedLevels[slotIndex] : null);
+			int max = MaxIncLevel();
+			int min = max;
+			bool found = false;
+			for (int i = 0; i < requires.Length; i++)
+			{
+				if (requires[i] <= 0)
+				{
+					continue;
+				}
+				int v = ((levels != null && i < levels.Length) ? levels[i] : -1);
+				if (v < 0)
+				{
+					v = DerivedServedLevel(ref slot, i);
+				}
+				if (v < 0)
+				{
+					continue;
+				}
+				if (v > max)
+				{
+					v = max;
+				}
+				if (v < min)
+				{
+					min = v;
+				}
+				found = true;
+			}
+			return found ? min : -1;
+		}
+
+		internal HubSlotUiSnapshot GetSlotUiSnapshot(int index)
+		{
+			HubSlotUiSnapshot snap = default;
+			snap.Index = index;
+			snap.FeedLevel = -1;
+			snap.LastOutputLevel = ((index >= 0 && index < lastOutputLevel.Length) ? lastOutputLevel[index] : -1);
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (fs == null || !TryGetSlotRef(fs, index, out var slot))
+			{
+				snap.Status = HubSlotStatus.Empty;
+				return snap;
+			}
+			snap.Ready = true;
+			snap.RecipeId = slot.recipeId;
+			snap.RecipeType = slot.recipeType;
+			snap.ForceAccMode = slot.forceAccMode;
+			snap.Time = slot.time;
+			snap.ExtraTime = slot.extraTime;
+			snap.Speed = slot.speed;
+			snap.CycleCount = slot.cycleCount;
+
+			if (slot.recipeId <= 0)
+			{
+				snap.Status = HubSlotStatus.Empty;
+				return snap;
+			}
+
+			RecipeExecuteData data = slot.recipeExecuteData;
+			if (data != null)
+			{
+				snap.Productive = data.productive;
+				snap.TimeSpend = data.timeSpend;
+				snap.ExtraTimeSpend = data.extraTimeSpend;
+				snap.Progress01 = ((data.timeSpend > 0) ? Mathf.Clamp01((float)slot.time / (float)data.timeSpend) : 0f);
+				snap.ExtraProgress01 = ((data.extraTimeSpend > 0) ? Mathf.Clamp01((float)slot.extraTime / (float)data.extraTimeSpend) : 0f);
+				if (data.requires != null)
+				{
+					for (int i = 0; i < data.requires.Length; i++)
+					{
+						if (data.requires[i] <= 0)
+						{
+							continue;
+						}
+						snap.InputCount++;
+						int need = ((data.requireCounts != null && i < data.requireCounts.Length && data.requireCounts[i] > 0) ? data.requireCounts[i] : 1);
+						int have = ((slot.served != null && i < slot.served.Length) ? slot.served[i] : 0);
+						if (have < need)
+						{
+							snap.MissingInputCount++;
+						}
+					}
+				}
+			}
+
+			if (slot.served != null)
+			{
+				for (int i = 0; i < slot.served.Length; i++)
+				{
+					if (slot.served[i] > 0)
+					{
+						snap.HasBuffer = true;
+						break;
+					}
+				}
+			}
+			if (!snap.HasBuffer && slot.incServed != null)
+			{
+				for (int i = 0; i < slot.incServed.Length; i++)
+				{
+					if (slot.incServed[i] > 0)
+					{
+						snap.HasBuffer = true;
+						break;
+					}
+				}
+			}
+			if (!snap.HasBuffer && slot.produced != null)
+			{
+				for (int i = 0; i < slot.produced.Length; i++)
+				{
+					if (slot.produced[i] > 0)
+					{
+						snap.HasBuffer = true;
+						break;
+					}
+				}
+			}
+
+			snap.FeedLevel = GetDisplayFeedLevel(index, ref slot);
+
+			// 状态判定优先级：Empty -> NoPower -> OutputFull -> Running -> MissingInput
+			if (!IsHubPowered())
+			{
+				snap.Status = HubSlotStatus.NoPower;
+			}
+			else if (IsSlotOutputBlocked(index))
+			{
+				snap.Status = HubSlotStatus.OutputFull;
+			}
+			else if (slot.replicating)
+			{
+				snap.Status = HubSlotStatus.Running;
+			}
+			else
+			{
+				snap.Status = HubSlotStatus.MissingInput;
+			}
+			return snap;
+		}
+
+		/// <summary>
+		/// 设置槽位增产策略。严格遵循原版真值表：
+		/// forceAcc == false → 额外产出（要求 productive == true）；
+		/// forceAcc == true  → 生产加速（所有配方可用）。
+		/// </summary>
+		internal bool TrySetSlotForceAccMode(int index, bool forceAcc, out string reason)
+		{
+			reason = "";
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (fs == null || !TryGetSlotRef(fs, index, out var slot))
+			{
+				reason = HubText.T("molecularHubSlotNotReady");
+				return false;
+			}
+			if (slot.recipeId > 0 && !forceAcc && (slot.recipeExecuteData == null || !slot.recipeExecuteData.productive))
+			{
+				reason = HubText.T("molecularHubModeOnlySpeed");
+				return false;
+			}
+			// AssemblerComponent 是值类型 struct：必须直接写入数组元素。
+			fs.assemblerPool[slotIds[index]].forceAccMode = forceAcc;
+			return true;
+		}
+
+		/// <summary>批量设置全部已配置槽位的增产策略；跳过空槽与不支持额外产出的槽位，返回实际变更数。</summary>
+		internal int SetAllSlotsForceAccMode(bool forceAcc)
+		{
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (fs == null)
+			{
+				return 0;
+			}
+			int changed = 0;
+			for (int i = 0; i < HubConst.SlotCount; i++)
+			{
+				if (!TryGetSlotRef(fs, i, out var slot) || slot.recipeId <= 0)
+				{
+					continue;
+				}
+				if (!forceAcc && (slot.recipeExecuteData == null || !slot.recipeExecuteData.productive))
+				{
+					continue;
+				}
+				int poolId = slotIds[i];
+				if (fs.assemblerPool[poolId].forceAccMode != forceAcc)
+				{
+					fs.assemblerPool[poolId].forceAccMode = forceAcc;
+					changed++;
+				}
+			}
+			return changed;
+		}
+
+		internal void GetAllocationSummary(out bool ok, out string reason, out int size, out int inputGrids, out int productGrids, out int reservedGrids, out int freeGrids)
+		{
+			ok = allocOk;
+			reason = allocReason ?? "";
+			StorageComponent st = ((factory != null) ? EnsureStorage() : null);
+			size = ((st != null && st.size > 0) ? st.size : HubConst.GridCount);
+			inputGrids = Mathf.Max(0, allocInputCount);
+			productGrids = Mathf.Max(0, allocProductCount);
+			reservedGrids = Mathf.Max(0, allocReservedCount);
+			freeGrids = Mathf.Max(0, size - inputGrids - productGrids - reservedGrids);
+		}
+
+		internal void CollectInventoryOverview(System.Collections.Generic.List<HubInventoryInputRow> inputs, System.Collections.Generic.List<HubInventoryProductRow> products)
+		{
+			inputs.Clear();
+			products.Clear();
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (fs == null)
+			{
+				return;
+			}
+			System.Collections.Generic.Dictionary<int, int> inputIndex = new System.Collections.Generic.Dictionary<int, int>(32);
+			System.Collections.Generic.Dictionary<int, int> productIndex = new System.Collections.Generic.Dictionary<int, int>(16);
+
+			for (int s = 0; s < HubConst.SlotCount; s++)
+			{
+				if (!TryGetSlotRef(fs, s, out var slot) || slot.recipeId <= 0 || slot.recipeExecuteData == null)
+				{
+					continue;
+				}
+				int bit = 1 << s;
+				RecipeExecuteData data = slot.recipeExecuteData;
+				if (data.requires != null)
+				{
+					for (int i = 0; i < data.requires.Length; i++)
+					{
+						int itemId = data.requires[i];
+						if (itemId <= 0)
+						{
+							continue;
+						}
+						int need = ((data.requireCounts != null && i < data.requireCounts.Length && data.requireCounts[i] > 0) ? data.requireCounts[i] : 1);
+						int have = ((slot.served != null && i < slot.served.Length) ? slot.served[i] : 0);
+						bool missing = have < need;
+						if (!inputIndex.TryGetValue(itemId, out int idx))
+						{
+							idx = inputs.Count;
+							inputIndex[itemId] = idx;
+							inputs.Add(new HubInventoryInputRow
+							{
+								ItemId = itemId,
+								ConsumerMask = bit,
+								IsMissing = missing
+							});
+						}
+						else
+						{
+							HubInventoryInputRow row = inputs[idx];
+							row.ConsumerMask |= bit;
+							if (missing)
+							{
+								row.IsMissing = true;
+							}
+							inputs[idx] = row;
+						}
+					}
+				}
+				if (data.products != null)
+				{
+					for (int j = 0; j < data.products.Length; j++)
+					{
+						int itemId = data.products[j];
+						if (itemId <= 0)
+						{
+							continue;
+						}
+						int backed = ((slot.produced != null && j < slot.produced.Length && slot.produced[j] > 0) ? slot.produced[j] : 0);
+						if (!productIndex.TryGetValue(itemId, out int idx))
+						{
+							idx = products.Count;
+							productIndex[itemId] = idx;
+							products.Add(new HubInventoryProductRow
+							{
+								ItemId = itemId,
+								ProducerMask = bit,
+								BackedUpCount = backed
+							});
+						}
+						else
+						{
+							HubInventoryProductRow row = products[idx];
+							row.ProducerMask |= bit;
+							row.BackedUpCount += backed;
+							products[idx] = row;
+						}
+					}
+				}
+			}
+
+			// 回填产消交叉标记与库存数量
+			for (int i = 0; i < inputs.Count; i++)
+			{
+				HubInventoryInputRow row = inputs[i];
+				if (productIndex.TryGetValue(row.ItemId, out int pIdx))
+				{
+					row.ProducerMask = products[pIdx].ProducerMask;
+					row.IsInternal = row.ProducerMask != 0;
+				}
+				row.Stock = GetHubStock(row.ItemId);
+				inputs[i] = row;
+			}
+			StorageComponent st = EnsureStorage();
+			if (st != null)
+			{
+				lock (StorageMutex(st))
+				{
+					for (int i = 0; i < products.Count; i++)
+					{
+						HubInventoryProductRow row = products[i];
+						row.Stock = CountGrids(st, row.ItemId);
+						if (inputIndex.TryGetValue(row.ItemId, out int iIdx))
+						{
+							row.ConsumerMask = inputs[iIdx].ConsumerMask;
+							row.IsChainFeed = row.ConsumerMask != 0;
+						}
+						products[i] = row;
+					}
+				}
+			}
+			else
+			{
+				for (int i = 0; i < products.Count; i++)
+				{
+					HubInventoryProductRow row = products[i];
+					if (inputIndex.TryGetValue(row.ItemId, out int iIdx))
+					{
+						row.ConsumerMask = inputs[iIdx].ConsumerMask;
+						row.IsChainFeed = row.ConsumerMask != 0;
+					}
+					products[i] = row;
+				}
+			}
+
+			inputs.Sort((a, b) =>
+			{
+				if (a.IsMissing != b.IsMissing)
+				{
+					return a.IsMissing ? -1 : 1;
+				}
+				return a.ItemId.CompareTo(b.ItemId);
+			});
+			products.Sort((a, b) =>
+			{
+				bool aBack = a.BackedUpCount > 0;
+				bool bBack = b.BackedUpCount > 0;
+				if (aBack != bBack)
+				{
+					return aBack ? -1 : 1;
+				}
+				return a.ItemId.CompareTo(b.ItemId);
+			});
 		}
 	}
 }

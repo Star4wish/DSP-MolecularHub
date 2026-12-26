@@ -1,3 +1,5 @@
+// H-H3：自检是开发期能力，Release 构建不包含自检建造/投料/探针代码。
+#if DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -480,7 +482,7 @@ namespace DSPMolecularHub
 				// 3) DSPCore 组件载荷编解码自检（纯托管，不碰 UI / 磁盘）
 				int[] savedRecipes = hubComponent.ExportRecipes();
 				int[] savedSlots = hubComponent.ExportSlotPoolIds();
-				int[] savedFeed = hubComponent.ExportSlotFeedLevels();
+				int[][] savedFeed = hubComponent.ExportSlotFeedLevels();
 				byte[] blob;
 				using (MemoryStream memory = new MemoryStream())
 				{
@@ -665,6 +667,22 @@ namespace DSPMolecularHub
 			return stringBuilder.ToString();
 		}
 
+		private static bool SameInts(int[][] a, int[][] b)
+		{
+			if (a == null || b == null || a.Length != b.Length)
+			{
+				return false;
+			}
+			for (int i = 0; i < a.Length; i++)
+			{
+				if (!SameInts(a[i], b[i]))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 		private static bool SameInts(int[] a, int[] b)
 		{
 			if (a == null || b == null || a.Length != b.Length)
@@ -687,3 +705,4 @@ namespace DSPMolecularHub
 		}
 	}
 }
+#endif

@@ -46,7 +46,14 @@ namespace DSPMolecularHub
 					Plugin.Log.LogWarning("[insertertip] 反射字段失败，快速筛选 UI 不启用");
 					return;
 				}
-				new Harmony("org.xcm.dsp.molecularhub.insertertip").Patch(methodInfo, null, new HarmonyMethod(methodInfo2));
+				if (Plugin.Harmony == null)
+				{
+					installed = false;
+					Plugin.Log.LogWarning("[insertertip] 主 Harmony 尚未创建，快速筛选 UI 暂不启用");
+					return;
+				}
+				// H-H3：统一用主 Harmony 实例。
+				Plugin.Harmony.Patch(methodInfo, null, new HarmonyMethod(methodInfo2));
 				Plugin.Log.LogDebug("[insertertip] 已安装分拣器快速筛选 UI 补丁");
 			}
 			catch (Exception ex)
@@ -78,25 +85,23 @@ namespace DSPMolecularHub
 				{
 					return;
 				}
-				int interfacePoolId = hubComponent.InterfacePoolId;
-				FactorySystem factorySystem = planetFactory.factorySystem;
-				if (interfacePoolId <= 0 || interfacePoolId >= factorySystem.assemblerPool.Length || factorySystem.assemblerPool[interfacePoolId].id != interfacePoolId)
-				{
-					return;
-				}
-				RecipeExecuteData recipeExecuteData = factorySystem.assemblerPool[interfacePoolId].recipeExecuteData;
-				if (recipeExecuteData == null || recipeExecuteData.products == null)
-				{
-					return;
-				}
-				List<int> list2 = new List<int>(recipeExecuteData.products.Length + 1);
+				// H-H3：枢纽没有单接口槽（InterfacePoolId 恒 -1），必须取 8 个槽位当前配方的产物并集。
+				List<int> list2 = new List<int>(17);
 				list2.Add(0);
-				for (int i = 0; i < recipeExecuteData.products.Length; i++)
+				for (int slot = 0; slot < HubConst.SlotCount; slot++)
 				{
-					int num = recipeExecuteData.products[i];
-					if (num > 0 && !list2.Contains(num))
+					if (!hubComponent.TryGetSlot(slot, out var slotComponent) || slotComponent.recipeExecuteData == null || slotComponent.recipeExecuteData.products == null)
 					{
-						list2.Add(num);
+						continue;
+					}
+					int[] products = slotComponent.recipeExecuteData.products;
+					for (int i = 0; i < products.Length; i++)
+					{
+						int num = products[i];
+						if (num > 0 && !list2.Contains(num))
+						{
+							list2.Add(num);
+						}
 					}
 				}
 				if (lastTipEntity != entityId || !SameList(list, list2))

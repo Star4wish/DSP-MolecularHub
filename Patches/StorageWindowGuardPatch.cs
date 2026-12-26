@@ -13,6 +13,68 @@ namespace DSPMolecularHub
 	{
 		private static int blockedLogs;
 
+		private static AccessTools.FieldRef<UIStorageGrid, StorageComponent> gridStorageRef;
+
+		private static StorageComponent GridStorage(UIStorageGrid grid)
+		{
+			if (grid == null)
+			{
+				return null;
+			}
+			try
+			{
+				if (gridStorageRef == null)
+				{
+					gridStorageRef = AccessTools.FieldRefAccess<UIStorageGrid, StorageComponent>("storage");
+				}
+				return (gridStorageRef != null) ? gridStorageRef(grid) : null;
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		/// <summary>H-M1：原版格子的右键筛选/粘贴筛选/整理会绕过窗口级按钮拦截，直接改仓库 filter，必须一起拦。</summary>
+		private static bool IsHubGrid(UIStorageGrid grid)
+		{
+			StorageComponent storage = GridStorage(grid);
+			if (storage == null || storage.id <= 0)
+			{
+				return false;
+			}
+			PlanetFactory factory = ((GameMain.mainPlayer != null) ? GameMain.mainPlayer.factory : ((GameMain.localPlanet != null) ? GameMain.localPlanet.factory : null));
+			if (factory == null)
+			{
+				return false;
+			}
+			return HubRegistry.FindByStorageId(factory, storage.id) != null;
+		}
+
+		private static bool AllowGrid(UIStorageGrid grid, string what)
+		{
+			try
+			{
+				if (!IsHubGrid(grid) || HotTune.Debug)
+				{
+					return true;
+				}
+				if (blockedLogs++ < 20)
+				{
+					Plugin.Log.LogDebug($"[ui] 已拦截枢纽仓库格子的「{what}」操作（避免破坏分配表；debug=1 可临时放行）");
+				}
+				return false;
+			}
+			catch (Exception ex)
+			{
+				if (blockedLogs++ < 20)
+				{
+					Plugin.Log.LogWarning("[ui] 拦截仓库格子操作失败：" + ex.Message);
+				}
+				return true;
+			}
+		}
+
 		private static bool IsHubStorage(UIStorageWindow window)
 		{
 			if (window == null || window.storageId <= 0)
@@ -91,6 +153,27 @@ namespace DSPMolecularHub
 		public static bool OnSortClick_Prefix(UIStorageWindow __instance)
 		{
 			return Allow(__instance, "整理");
+		}
+
+		[HarmonyPatch(typeof(UIStorageGrid), "SetItemFilter")]
+		[HarmonyPrefix]
+		public static bool UIStorageGrid_SetItemFilter_Prefix(UIStorageGrid __instance)
+		{
+			return AllowGrid(__instance, "格子筛选");
+		}
+
+		[HarmonyPatch(typeof(UIStorageGrid), "PasteGridFilter")]
+		[HarmonyPrefix]
+		public static bool UIStorageGrid_PasteGridFilter_Prefix(UIStorageGrid __instance)
+		{
+			return AllowGrid(__instance, "粘贴格子筛选");
+		}
+
+		[HarmonyPatch(typeof(UIStorageGrid), "OnSort")]
+		[HarmonyPrefix]
+		public static bool UIStorageGrid_OnSort_Prefix(UIStorageGrid __instance)
+		{
+			return AllowGrid(__instance, "格子整理");
 		}
 
 		[HarmonyPatch(typeof(UIStorageWindow), "OnStorageIdChange")]
