@@ -1005,7 +1005,7 @@ namespace DSPMolecularHub
 				if (wanted > 0)
 				{
 					RecipeProto proto = LDB.recipes.Select(wanted);
-					if (proto == null)
+					if (proto == null || RecipeProto.recipeExecuteData == null || !RecipeProto.recipeExecuteData.ContainsKey(wanted))
 					{
 						slotIssues[i] = HubText.T("molecularHubTplIssueMissing");
 					}

@@ -706,6 +706,11 @@ namespace DSPMolecularHub
 					reason = "配方不存在或类型不允许";
 					return false;
 				}
+				if (RecipeProto.recipeExecuteData == null || !RecipeProto.recipeExecuteData.TryGetValue(recipeProto.ID, out RecipeExecuteData execData) || execData == null)
+				{
+					reason = "配方执行数据缺失";
+					return false;
+				}
 			}
 			int recipeId2 = fs.assemblerPool[num].recipeId;
 			if (recipeId2 == recipeId)
@@ -747,35 +752,84 @@ namespace DSPMolecularHub
 			}
 			RecordAllocation(array2, num2, num3, true, "");
 			// 4) 真正换配方
-			ApplyRecipeToPool(index, num, recipeId);
+			if (!ApplyRecipeToPool(index, num, recipeId))
+			{
+				reason = "槽位写入配方失败";
+				Plugin.Log.LogWarning($"[alloc] 槽位 {index} 写入配方 {recipeId} 失败，正在回滚仓库分配");
+				TryRebuildAllocation(out _, returnOrphansToPlayer: false);
+				return false;
+			}
 			Plugin.Log.LogDebug($"[alloc] 槽位 {index} 配方 {recipeId2} → {recipeId}；分配：输入 {num2} 格 / 产物 {num3} 格 / 预留 {HubConst.ReservedGrids} 格（r{allocRevision}）");
 			return true;
 		}
 
-		/// <summary>把配方写进装配组件（原有 SetSlotRecipe 的后半段）。</summary>
-		private void ApplyRecipeToPool(int index, int poolId, int recipeId)
+		/// <summary>直接写入游离槽位配方字段（绕过 DSPCore 0.3.0 的 AssemblerComponent.SetRecipe 前缀拦截，
+		/// 并避免 entityId=0 时改写 entitySignPool[0]）。</summary>
+		private static bool WriteDetachedSlotRecipe(ref AssemblerComponent slot, int recipeId)
 		{
-			FactorySystem fs = factory.factorySystem;
-			fs.assemblerPool[poolId].SetRecipe(recipeId, factory.entitySignPool);
+			slot.replicating = false;
+			slot.time = 0;
+			slot.extraTime = 0;
+			slot.extraSpeed = 0;
+			slot.extraPowerRatio = 0;
+			slot.forceAccMode = false;
+			slot.incUsed = false;
+			slot.cycleCount = 0;
+			slot.extraCycleCount = 0;
+			if (slot.speed <= 0)
+			{
+				slot.speed = HubConst.SlotSpeedInt;
+			}
+			slot.speedOverride = slot.speed;
+
+			RecipeProto recipeProto = ((recipeId > 0 && LDB.recipes != null) ? LDB.recipes.Select(recipeId) : null);
+			if (recipeProto != null && RecipeProto.recipeExecuteData != null && RecipeProto.recipeExecuteData.TryGetValue(recipeProto.ID, out RecipeExecuteData execData) && execData != null)
+			{
+				int reqLen = ((execData.requireCounts != null) ? execData.requireCounts.Length : 0);
+				int reqItemLen = ((execData.requires != null) ? execData.requires.Length : 0);
+				int prodLen = ((execData.productCounts != null) ? execData.productCounts.Length : 0);
+				int needsLen = Math.Max(HubConst.MaxNeedsPerSlot, Math.Max(reqLen, reqItemLen));
+				slot.recipeId = recipeProto.ID;
+				slot.recipeType = recipeProto.Type;
+				slot.recipeExecuteData = execData;
+				slot.served = new int[reqLen];
+				slot.incServed = new int[reqLen];
+				slot.produced = new int[prodLen];
+				slot.needs = new int[needsLen];
+				return true;
+			}
+
+			if (recipeId > 0)
+			{
+				Plugin.Log.LogWarning($"[recipe] 配方 {recipeId} 缺少执行数据或原型，已清空槽位");
+			}
+			slot.recipeId = 0;
+			slot.recipeType = ERecipeType.None;
+			slot.recipeExecuteData = null;
+			slot.served = null;
+			slot.incServed = null;
+			slot.needs = null;
+			slot.produced = null;
+			return recipeId <= 0;
+		}
+
+		/// <summary>把配方写进装配组件（原有 SetSlotRecipe 的后半段）。</summary>
+		private bool ApplyRecipeToPool(int index, int poolId, int recipeId)
+		{
+			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
+			if (fs == null || fs.assemblerPool == null || poolId <= 0 || poolId >= fs.assemblerPool.Length)
+			{
+				return false;
+			}
+			bool ok = WriteDetachedSlotRecipe(ref fs.assemblerPool[poolId], recipeId);
 			fs.assemblerPool[poolId].pcId = hubPcId;
-			if (fs.assemblerPool[poolId].served != null)
-			{
-				Array.Clear(fs.assemblerPool[poolId].served, 0, fs.assemblerPool[poolId].served.Length);
-			}
-			if (fs.assemblerPool[poolId].incServed != null)
-			{
-				Array.Clear(fs.assemblerPool[poolId].incServed, 0, fs.assemblerPool[poolId].incServed.Length);
-			}
-			if (fs.assemblerPool[poolId].produced != null)
-			{
-				Array.Clear(fs.assemblerPool[poolId].produced, 0, fs.assemblerPool[poolId].produced.Length);
-			}
-			fs.assemblerPool[poolId].time = 0;
-			lastSeenRecipe[index] = recipeId;
+			int appliedRecipe = fs.assemblerPool[poolId].recipeId;
+			lastSeenRecipe[index] = appliedRecipe;
 			// H-M1：换/清配方时清掉该槽喂入等级快照，避免旧配方等级污染新配方产物点数。
 			ClearSlotFeedLevels(index);
 			RefreshHubSign();
 			PushNeedsToEntity();
+			return ok && appliedRecipe == ((recipeId > 0) ? recipeId : 0);
 		}
 
 		private void RecordAllocation(int[] filters, int inputCount, int productCount, bool ok, string reason)
