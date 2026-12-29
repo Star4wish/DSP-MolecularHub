@@ -74,7 +74,7 @@ namespace DSPMolecularHub
 
 		public const int TechPreTechId = 1705;
 
-		public static readonly Vector2 TechPosition = new Vector2(72f, -4f);
+		public static readonly Vector2 TechPosition = new Vector2(125f, -4f);
 
 		public const int SlotCount = 8;
 
@@ -123,12 +123,6 @@ namespace DSPMolecularHub
 		public const int CopyPayloadMaxRecipeId = 1000000;
 
 		public const string CopyPasteTuneKey = "copypaste";
-
-		public const string TabId = "molecular-assembly-hub";
-
-		public const string TabIconId = GUID + ".icon.tab.molecular-hub";
-
-		public static DSPCore.TabSlot RuntimeTab;
 
 		public const string CopyTipKey = "molecularHubCopyMessage";
 

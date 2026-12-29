@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 标签页合并与科技坐标同步批次 — 2026-12-29
+
+本批次只调整内容注册位置与对应校验，版本仍为 `0.3.0`，不改物品/配方/科技 ID、槽位与存档格式。
+
+- **取消独立「分子装配枢纽」页签**：删除 `Plugin.RegisterHubTab()` 及 `HubConst.TabId` / `HubConst.TabIconId` / `HubConst.RuntimeTab` 等自定义 `TabSlot` 定义，全仓不再调用 `Mod.RegisterTab`（`Mod.RegisterTab=0`）。
+- **物品/配方并入原版建筑页**：物品 6007 与配方 163 改挂 `TabSlot.Vanilla(2)` 第 4 行第 10 格（R4C10），`GridIndex=2410`；配方仍以 `r.GridIndex = hubItem.GridIndex` 跟随物品格位。
+- **科技坐标同步**：科技 1993 的 `HubConst.TechPosition` 由 `(72f, -4f)` 移至 `(125f, -4f)`。
+- **校验脚本同步**：`tools/verify-migration.ps1` 移除旧的 `Mod.RegisterTab(...)` 源码断言与 `DSPCore.ModExtensions::RegisterTab` IL 元数据检查，新增 `TabSlot.Vanilla(2), 4, 10` 与 `r.GridIndex = hubItem.GridIndex` 两条 `Plugin.cs` 断言。
+- **验证**：Release 构建 0 Error / 0 Warning；`HubStateCodec.Tests` 100/100 PASS。
+
 ## 0.3.0 UI 重构落地批次 — 2026-12-26（版本仍 0.3.0，**离线构建与单测通过，待实机 GUI 验收**）
 
 按《UI重构开发规范与施工单》（v2 定稿）及配套设计稿（`docs/UI设计稿-槽位控制台.md`、`docs/UI设计稿-链式配方模板.md`）一次性落地全部 4 个模块，彻底废除右键借壳原版制造台只读镜像，升级为 DSPCore 原生 `1082×767` 三视图工作台。未修改 `HubConst.SlotSpeedInt`（`10000`）、功耗模型（`360000` / `7200`）与 `.dspcore` 组件侧车 schema v2。

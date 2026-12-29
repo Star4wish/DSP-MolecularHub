@@ -73,7 +73,6 @@ namespace DSPMolecularHub
 				Mod.SetDisplayName("molecularHubName");
 				HubText.Register(Mod);
 				ModConfig.Init(Mod);
-				RegisterHubTab();
 
 				// 原型：DSPCore Data/DataPostLoad 批量管线（稳定 ID + 模型/预制体深克隆 + 构建器）。
 				Mod.Data(RegisterContent, o => o.Purpose = "MolecularHub 物品/模型/配方/科技");
@@ -199,13 +198,7 @@ namespace DSPMolecularHub
 			}
 		}
 
-		/// <summary>DSPCore 原生自定义分页。位置使用第 4 行第 5 格并由 RuntimeTab 实际槽位编码；4405（或独立时 3405）经 MechanicalDawn 全部生成配方格位核对为空闲，也不与 Photon 的 3101/3102、4101/4102 冲突。</summary>
-		private static void RegisterHubTab()
-		{
-			HubConst.RuntimeTab = Mod.RegisterTab(HubConst.TabId, "molecularHubName", HubConst.VanillaMk4Icon);
-		}
-
-		/// <summary>DSPCore CoreDataPhase.Data：全部原型通过构建器创建/克隆并绑定稳定键。</summary>
+		/// <summary>DSPCore CoreDataPhase.Data：全部原型通过构建器创建/克隆并绑定稳定键。物品与配方并入原版建筑页 TabSlot.Vanilla(2) 第 4 行第 10 格（GridIndex 2410）。</summary>
 		private void RegisterContent(ProtoPhaseContext ctx)
 		{
 			Log.LogDebug("DSPCore 插件目录：" + Mod.RootPath);
@@ -220,7 +213,7 @@ namespace DSPMolecularHub
 				.Description("molecularHubDesc")
 				.StackSize(50)
 				.Type(EItemType.Production)
-				.Grid(HubConst.RuntimeTab, 4, 5)
+				.Grid(TabSlot.Vanilla(2), 4, 10)
 				.CargoColors(HubConst.TintTeal, HubConst.TintGold)
 				.Configure(item =>
 				{

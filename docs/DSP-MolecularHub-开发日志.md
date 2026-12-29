@@ -294,3 +294,13 @@ DSP-MolecularHub/                 发布版源码（R2 包=dist\stage 的内容�
 | 0.1.9-r5 / r6 | 配置写进 `.dsv` trailer；不再生成插件目录 JSON |
 | 0.1.9-r7 | trailer 倒序扫描（与其它 MOD 尾部块共存）；越界审计（`entityId+1` 类问题不存在） |
 | **0.1.9-release** | 关闭全部调试钩子（selftest 自动开窗、DiagProbe 采样），发布定稿 |
+
+---
+
+## 12. 2026-12-29 标签页合并与科技坐标同步（WP3/WP4）
+
+- **取消独立页签**：移除 `Plugin.RegisterHubTab()` 及 `HubConst.TabId` / `TabIconId` / `RuntimeTab` 自定义 `TabSlot` 定义，插件入口不再注册分页，全仓 `Mod.RegisterTab=0`。
+- **物品/配方落格**：物品 6007、配方 163 并入原版建筑页 `TabSlot.Vanilla(2)` 第 4 行第 10 格，`GridIndex=2410`（`2×1000 + 4×100 + 10`）；配方继续以 `r.GridIndex = hubItem.GridIndex` 与物品同格。
+- **科技 1993 坐标**：`HubConst.TechPosition` 由 `(72f, -4f)` 改为 `(125f, -4f)`。
+- **校验脚本同步**：`tools/verify-migration.ps1` 删除 `Mod.RegisterTab(...)` 源码断言与 `DSPCore.ModExtensions::RegisterTab` IL 元数据检查，新增 `TabSlot.Vanilla(2), 4, 10` 与 `r.GridIndex = hubItem.GridIndex` 两条 `Plugin.cs` 断言。
+- **验证结论**：Release 构建 0 Error / 0 Warning；`HubStateCodec.Tests` 100/100 PASS。本批次未改物品/配方/科技 ID、槽位与存档格式。

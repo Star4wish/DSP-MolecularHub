@@ -8,6 +8,8 @@
 > and the vanilla automation-input limit in sync with every recipe. Works with vanilla sorters, dispensers and
 > blueprints. Save data lives in DSPCore's `.dspcore` sidecar next to the `.dsv`.
 
+> **0.3.0 标签页合并与科技坐标同步批次（2026-12-29）**：取消独立「分子装配枢纽」页签（`Mod.RegisterTab=0`），物品 6007 与配方 163 并入原版**建筑页** `TabSlot.Vanilla(2)` 第 4 行第 10 格（R4C10，`GridIndex=2410`，配方 `GridIndex` 跟随物品）；科技 1993 坐标移至 `(125f, -4f)`；同步 `tools/verify-migration.ps1` 断言。Release 构建 0 Error / 0 Warning，`HubStateCodec.Tests` 100/100 PASS。详见 [CHANGELOG.md](CHANGELOG.md)。
+
 > **0.3.0（DSPCore 0.2.0 原生重构）**：入口绑定改为 `DspCore.Bind(this)`；物品/模型/配方/科技/本地化改走 DSPCore `Data`/`DataPostLoad`、构建器与 `mod.Text`；设置改走 `OptionsSection`；每台枢纽是 DSPCore `CoreFactoryComponent`，挂载/拆除/存档由 DSPCore 托管到 `.dspcore`；槽位配方复制改为 DSPCore 蓝图参数块。**不再依赖 CommonAPI、LDBTool、HarmonyX NuGet 或旧 hot-tune.txt。旧 0.2.x 存档（`.dsv` 里的 `MHUBTRL1` 尾块）和旧 `MHUB1:` 剪贴板/蓝图配方不迁移，请开新档或接受旧枢纽降级为普通仓库。** 详见 [MIGRATION.md](MIGRATION.md)。
 >
 > **0.3.0 UI 重构落地批次（2026-12-26，离线构建与 100 项单测通过，待实机 GUI 验收）**：按 [UI重构开发规范与施工单](docs/UI重构开发规范与施工单.md) 一次性落地 `1082×767` DSPCore 原生三视图工作台——**槽位控制台**（`2×4` 宽卡片矩阵 + 单槽检查器 + 单槽/批量增产策略切换 + 超宽输入纵向滚动）、**库存与分配**（60 格四段比例可视化 + 双栏可滚动原料/产物与只读内部链式流转）、**配方模板**（跨存档本地模板库 + `MHT1:` 交换码导入导出 + 差异与容量预检）；**彻底废除右键借壳打开原版 `UIAssemblerWindow` 只读镜像的旧逻辑**（保留 `OnAssemblerIdChange` 安全前缀与延迟接管），补齐全部新增 `zh-CN` / `en-US` 双语词条。未改动槽速、功耗模型与 `.dspcore` 侧车 schema v2。
