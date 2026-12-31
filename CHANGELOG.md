@@ -6,7 +6,7 @@
 
 - **图标重制（克制青金配色，对齐游戏内模型）**：
   - 物品/配方图标（`Resources/molecularhub-item.png`，80×80 RGBA 透明底）与模组封面（`icon.png`，256×256 RGBA）基于原版重组制造台图标 `assembler-4.png` 保留完整外观轮廓与透明通道，按模型青金配色重新调色（深墨青机身 + 拉丝暗金边饰 + 柔和青绿光束，预乘 Alpha 缩放避免白/黑晕）。
-  - 解锁科技 1993 图标（`Resources/molecularhub-tech.png`，80×80 RGBA）与提速科技 3993 图标（`Resources/molecularhub-speed-tech.png`，80×80 RGBA）由 DSH 调用 Seedream 5.5（`doubao-seedream-5-5-261028`）绘制并经圆角 Alpha 蒙版后处理。
+  - 解锁科技 1993 图标（`Resources/molecularhub-tech.png`，80×80 RGBA 透明底）与提速科技 3993 图标（`Resources/molecularhub-speed-tech.png`，80×80 RGBA 透明底）改为与原版科技树风格一致的纯白剪影（`RGB=255,255,255`，8× 超采样抗锯齿 Alpha：1993 为八节点轨道环与三原子分子核心，3993 为同源分子核心 + 双向上加速箭头）。
   - 三张图作为 `EmbeddedResource` 内嵌进程序集，在 `Awake` 时逐字节比对解压至插件目录 `Resources\`，经 DSPCore 0.3.0 公开 API `Mod.Resources.MountIconDirectory` 挂载为 `molecularhub/*`（注：DSPCore 0.3.0 `6C438A30...` 中 `IconFromEmbedded` 为 `internal`）。移除对默认图标的旧青金强染色覆盖，保留 `Resources/molecularhub-hub.png` 磁盘覆写退路。
 - **新增无限提速科技「分子装配加速」（`ID=3993`，稳定键 `molecular-hub-speed-tech`）**：
   - 位于升级页 `TechPage.Upgrade` `(9, -55)`（紧邻原版研究速度 `3901–3904` 下方），隐式前置 `[1993, 1508]`（需分子装配枢纽与宇宙矩阵解锁）。

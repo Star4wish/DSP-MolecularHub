@@ -311,7 +311,7 @@ DSP-MolecularHub/                 发布版源码（R2 包=dist\stage 的内容�
 
 ### 13.1 图标重制与挂载方式
 - **物品/配方图标** `Resources/molecularhub-item.png`（80×80 RGBA 透明底）与封面 `icon.png`（256×256 RGBA）：直接基于原版重组制造台 `tools/icons/assembler-4.png`（64×64 RGBA）保持原轮廓与透明通道，通过 HSV/明度平滑掩码调色为深墨青钢体 + 拉丝暗金边饰 + 柔和青绿光束，并使用预乘 Alpha Lanczos 重采样消除边缘白/黑晕。
-- **科技图标**：`Resources/molecularhub-tech.png`（1993）与 `Resources/molecularhub-speed-tech.png`（3993）由 DSH 调用 Seedream 5.5（`doubao-seedream-5-5-261028`）绘制，8× 超采样圆角 Alpha 蒙版缩至 80×80 RGBA；原始 1K PNG 留存于 `assets/seedream-raw/`。
+- **科技图标**：`Resources/molecularhub-tech.png`（1993）与 `Resources/molecularhub-speed-tech.png`（3993）改为与原版科技树风格一致的 80×80 RGBA 纯白透明底剪影（`RGB=(255,255,255)` + 8× 超采样抗锯齿 Alpha；1993 为八节点轨道环 + 八边形三原子分子核心，3993 为同源分子核心 + 双向上加速箭头）。旧 Seedream 5.5 1K 原图仅保留于 `assets/seedream-raw/` 备查。
 - **DSPCore 0.3.0 公开 API 约束**：当前 `refs/DSPCore.dll`（SHA256 `6C438A30...CF906E`）的 `ItemProtoBuilder/RecipeProtoBuilder/TechProtoBuilder.IconFromEmbedded` 均为 `internal`。因此改为将三张 PNG 以 `EmbeddedResource` 编入 DLL，启动时经 `ExtractEmbeddedIconIfMissing`（逐字节比对覆盖更新）同步至插件目录 `Resources\`，再用公开 API `Mod.Resources.MountIconDirectory(iconDir, "molecularhub/")` 挂载并绑定为 `molecularhub/*`；`OnLoadingFinished` 仅在存在 `Resources/molecularhub-hub.png` 磁盘覆写文件时调用旧 `HubIcon.Apply`。
 
 ### 13.2 无限提速科技「分子装配加速」（`ID=3993`）

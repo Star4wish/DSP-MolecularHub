@@ -8,7 +8,7 @@
 > and the vanilla automation-input limit in sync with every recipe. Works with vanilla sorters, dispensers and
 > blueprints. Save data lives in DSPCore's `.dspcore` sidecar next to the `.dsv`.
 
-> **0.3.0 图标重制、白糖无限提速科技与机械黎明联动批次（2026-12-31）**：物品/配方图标与封面基于原版重组制造台 `assembler-4.png` 重新调色为深墨青 + 拉丝暗金并保持透明底，科技图标（1993/3993）由 DSH 调用 Seedream 5.5 绘制；新增升级页无限提速科技「分子装配加速」（`ID=3993`，白糖解锁、对标原版研究速度 Ⅳ，每级加算 `+1×` 槽速，属性面板动态 `Nx8`）；检测到机械黎明（`org.xcm.dsp.mechdawn`）时，科技 1993 自动改为仅手动研究、材料 `分子装配枢纽×1`、哈希 `3600`。Release 构建 0 错 0 警，`verify-migration.ps1` 81 项 PASS，`HubStateCodec.Tests` 112/112 PASS，已部署待实机验收。详见 [CHANGELOG.md](CHANGELOG.md)。
+> **0.3.0 图标重制、白糖无限提速科技与机械黎明联动批次（2026-12-31）**：物品/配方图标与封面基于原版重组制造台 `assembler-4.png` 重新调色为深墨青 + 拉丝暗金并保持透明底，科技图标（1993/3993）改为与原版科技树一致的 80×80 纯白透明底剪影；新增升级页无限提速科技「分子装配加速」（`ID=3993`，白糖解锁、对标原版研究速度 Ⅳ，每级加算 `+1×` 槽速，属性面板动态 `Nx8`）；检测到机械黎明（`org.xcm.dsp.mechdawn`）时，科技 1993 自动改为仅手动研究、材料 `分子装配枢纽×1`、哈希 `3600`。Release 构建 0 错 0 警，`verify-migration.ps1` 81 项 PASS，`HubStateCodec.Tests` 112/112 PASS，已部署待实机验收。详见 [CHANGELOG.md](CHANGELOG.md)。
 
 > **0.3.0 标签页合并与科技坐标同步批次（2026-12-29）**：取消独立「分子装配枢纽」页签（`Mod.RegisterTab=0`），物品 6007 与配方 163 并入原版**建筑页** `TabSlot.Vanilla(2)` 第 4 行第 10 格（R4C10，`GridIndex=2410`，配方 `GridIndex` 跟随物品）；科技 1993 坐标移至 `(125f, -4f)`；同步 `tools/verify-migration.ps1` 断言。Release 构建 0 Error / 0 Warning，`HubStateCodec.Tests` 100/100 PASS。详见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -116,7 +116,7 @@
 
 ## 版本
 
-- **v0.3.0 图标重制、白糖无限提速科技与机械黎明联动批次（2026-12-31）**：原版制造台外观重新调色图标 + Seedream 5.5 双科技图标；新增白糖无限提速科技 `3993`（每级加算 +1× 槽速）；机械黎明同装时科技 `1993` 改为手动研究 `枢纽×1 / 3600 hash`。Release 0 错 0 警、`verify-migration.ps1` 81 项与 `HubStateCodec.Tests` 112 项 PASS（待实机验收）。
+- **v0.3.0 图标重制、白糖无限提速科技与机械黎明联动批次（2026-12-31）**：原版制造台外观重新调色图标 + 原版风格纯白剪影双科技图标；新增白糖无限提速科技 `3993`（每级加算 +1× 槽速）；机械黎明同装时科技 `1993` 改为手动研究 `枢纽×1 / 3600 hash`。Release 0 错 0 警、`verify-migration.ps1` 81 项与 `HubStateCodec.Tests` 112 项 PASS（待实机验收）。
 - **v0.3.0 UI 重构落地批次（2026-12-26）**：落地 `1082×767` 原生三视图工作台（`槽位控制台` / `库存与分配` / `配方模板`）、单槽与批量增产策略切换、`MHT1:` 模板码与 `MHTF` 跨存档本地模板库、全量双语词条；彻底废除右键原版制造台只读镜像逻辑；Release/Debug 构建 0 错 0 警，离线单测 100 项 PASS（待实机 GUI 验收）。
 - **v0.3.0 缺陷审阅修复批次（2026-12-25，部分实机验收）**：H-C1～H-C6、H-H1～H-H3、H-M1、§1 MH 侧修复；喂入等级改为动态长度 codec v2；Release/Debug 构建 0 错 0 警、离线测试 67 项通过。实机阶段已补装 DSPCore 0.2.0，完成 5 次读档（槽池/配方/`feed` 保持）、暂停步进、H-C5 功率状态切换等部分验收；2026-12-26 QS 0.21.0 下确认 10 点枢纽→槽速 20000；未验项见 [实机验收报告](docs/实机验收报告-2026-12-25.md) §3/§5。
 - **v0.3.0（2026-12-18）**：DSPCore 0.2.0 原生迁移（构建器、原生分页与图标绑定、选项页、组件、侧车存档、蓝图参数块、本地化）；移除 CommonAPI/LDBTool/HarmonyX 依赖、旧尾块存档和 hot-tune 文件；模型首选号改为 1451、分页位置改为第4行第5格；真实新档放置+保存+重启读档验收通过。
