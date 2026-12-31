@@ -7,6 +7,8 @@ using System.Text;
 using UnityEngine;
 using UnityEngine.UI;
 
+// 开发期探针：Release 构建不编译本文件。
+#if DEBUG
 namespace DSPMolecularHub
 {
 	internal static class DiagProbe
@@ -934,3 +936,4 @@ namespace DSPMolecularHub
 		}
 	}
 }
+#endif

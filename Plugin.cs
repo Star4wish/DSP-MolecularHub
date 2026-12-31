@@ -257,9 +257,13 @@ namespace DSPMolecularHub
 				.StackSize(50)
 				.Type(EItemType.Production)
 				.Grid(TabSlot.Vanilla(2), 4, 10)
+				// 0.3.0 修复：原版 UIBuildMenu.StaticLoad 早于本物品数据落库（实测 StaticLoad 时 BuildIndex 还是 0），
+				// 只写 item.BuildIndex 进不了 protos；必须用 DSPCore 建造栏绑定，由 DSPCore 在 StaticLoad 之后投射。
+				.BuildBar(HubConst.BuildBarCategory, HubConst.BuildBarRow, HubConst.BuildBarIndex, BuildBarConflictPolicy.KeepExisting)
 				.CargoColors(HubConst.TintTeal, HubConst.TintGold)
 				.Configure(item =>
 				{
+					// 兼容兜底：其它 MOD（如机械黎明）按 LDB 的 BuildIndex 扫描占用；DSPCore 投射时会同步写回同一值。
 					item.BuildIndex = HubConst.BuildIndex;
 					item.BuildMode = 1;
 					item.IsEntity = true;

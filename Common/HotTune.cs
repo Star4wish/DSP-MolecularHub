@@ -23,6 +23,7 @@ namespace DSPMolecularHub
 
 		public static bool Debug => ModConfig.Debug.Value;
 
+#if DEBUG
 		public static bool SelfTest => ModConfig.SelfTest.Value;
 
 		public static bool ProbeAnim => ModConfig.ProbeAnim.Value;
@@ -30,6 +31,7 @@ namespace DSPMolecularHub
 		public static bool ProbeIns => ModConfig.ProbeIns.Value;
 
 		public static bool ProbeStats => ModConfig.ProbeStats.Value;
+#endif
 
 		/// <summary>历史调参键 drive=vanilla：当前版本槽位速度始终走原版槽位驱动。</summary>
 		public static bool VanillaDrive => true;

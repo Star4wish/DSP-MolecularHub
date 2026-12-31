@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0 建造栏落格修复与开发期能力清理批次 — 2026-12-31
+
+本批次不改版本号（仍为 `0.3.0`）、不改物品/配方/科技 ID、不改仓库与 `.dspcore` 侧车存档格式。
+
+- **修复：枢纽没有出现在建造菜单第 8 页第 10 格**：
+  - 根因：原版 `UIBuildMenu.StaticLoad()` 只执行一次，且早于 DSPCore 应用本物品数据（实机取证：StaticLoad 时物品 6007 的 `BuildIndex` 仍为 0、名称仍是 `Unknown Item`），所以只在 `Configure` 里写 `item.BuildIndex = 810` 不会让枢纽进入 `protos`，枢纽在建造栏任何位置都不显示。
+  - 修法：改用 DSPCore 0.3.0 建造栏绑定 `ItemProtoBuilder.BuildBar(8, 1, 10, BuildBarConflictPolicy.KeepExisting)`（分类 8 / 原版第 1 排 / 第 10 格；不抢占其它作者已声明的槽位），由 DSPCore 在 `StaticLoad` 之后投射并同步 `BuildIndex`；`item.BuildIndex` 保留为兼容兜底（其它 MOD 按它扫描占用）。
+  - 实机验证：DSPCore 日志出现 `Applied build bar slot category 8, row 1, index 10 -> item 6007.`，`UIBuildMenu.protos[8,10]` 为物品 6007（取证用的临时探针验证后已删除，未随包发布）。
+- **清理开发期能力（Release 不再包含）**：
+  - `selftest` / `probeanim` / `probeins` / `probestats` 四个隐藏诊断开关及其绑定、`Common/DiagProbe.cs` 探针全部改为 `#if DEBUG`。
+  - `hub-debug.json` 状态快照写盘、枢纽仓库格子拦截的 `debug=1` 放行改为 `#if DEBUG`。
+  - 设置页诊断项「调试日志与探针」改名为「调试日志」，Release 下只保留详细日志。
+- **验证**：Release 构建 0 警告 / 0 错误（`244,736 B`，SHA256 `F755845C44361C2F631240A633B72ACB344861BF72FB5215ED72DC84D4A02035`）；实机加载、进最新存档、建造栏投射两次均无异常；成品 DLL 内不含 `bbprobe` / `hub-debug.json` / `selftest` / `probe*` / `IcarusInject` / `HubSelfTest` / `DiagProbe` 字符串。
+
 ## 0.3.0 图标重制、白糖无限提速科技与机械黎明联动批次 — 2026-12-31
 
 本批次不改版本号（仍为 `0.3.0`）、不改既有物品/配方/科技 1993 ID、不改仓库与 `.dspcore` 侧车存档格式。

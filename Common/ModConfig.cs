@@ -20,10 +20,12 @@ namespace DSPMolecularHub
 		internal static OptionEntry<string> ExtraRecipeTypes;
 
 		internal static OptionEntry<bool> Debug;
+#if DEBUG
 		internal static OptionEntry<bool> SelfTest;
 		internal static OptionEntry<bool> ProbeAnim;
 		internal static OptionEntry<bool> ProbeIns;
 		internal static OptionEntry<bool> ProbeStats;
+#endif
 		private static IDisposable _debugChangedSubscription;
 
 		internal static void Init(ModContext mod)
@@ -44,15 +46,17 @@ namespace DSPMolecularHub
 
 			// 诊断项同样通过 DSPCore Options 托管，但默认不显示在玩家设置页，避免误触自检建造。
 			OptionSection diagnostics = mod.OptionsSection("Diagnostics");
-			Debug = diagnostics.BindBool("debug", false, "打开详细日志、自检探针与枢纽状态快照（hub-debug.json）。")
-				.DisplayName("调试日志与探针")
+			Debug = diagnostics.BindBool("debug", false, "打开详细日志（枢纽槽位状态、驱动周期等调试信息）。默认关闭。")
+				.DisplayName("调试日志")
 				.Order(100)
 				.CanReset(true)
 				.ShowInSettings();
+#if DEBUG
 			SelfTest = diagnostics.BindBool("selftest", false, "开发自检：自动在本地行星建一台枢纽并投料观察。默认关闭。");
 			ProbeAnim = diagnostics.BindBool("probeanim", false, "开发探针：输出枢纽实体动画归一化采样。");
 			ProbeIns = diagnostics.BindBool("probeins", false, "开发探针：输出分拣器/需求绑定采样。");
 			ProbeStats = diagnostics.BindBool("probestats", false, "开发探针：输出工厂生产统计采样。");
+#endif
 
 			// 与旧 hot-tune 的 debug 开关一致：初始化和变更时把状态同步给 UI/探针。
 			HubWindow.DebugEnabled = Debug.Value;
@@ -66,8 +70,10 @@ namespace DSPMolecularHub
 			HubWindow.DebugEnabled = enabled;
 			if (enabled)
 			{
+#if DEBUG
 				HubDebug.RequestSnapshot();
-				Plugin.Log.LogDebug("[dbg] 调试总闸已打开：详细日志 + 自检探针 + 每 300 tick 写枢纽状态快照。");
+#endif
+				Plugin.Log.LogDebug("[dbg] 调试总闸已打开：详细日志。");
 			}
 		}
 
@@ -107,8 +113,8 @@ namespace DSPMolecularHub
 
 		private static string Describe()
 		{
-			return string.Format("tick={0} debug={1} selftest={2} stack={3} holdmul={4} holdfloor={5} copypaste={6} animfix={7} powerfix={8} extraRecipeTypes={9}",
-				TickEnabled.Value ? 1 : 0, Debug.Value ? 1 : 0, SelfTest.Value ? 1 : 0, Stack.Value ? 1 : 0,
+			return string.Format("tick={0} debug={1} stack={2} holdmul={3} holdfloor={4} copypaste={5} animfix={6} powerfix={7} extraRecipeTypes={8}",
+				TickEnabled.Value ? 1 : 0, Debug.Value ? 1 : 0, Stack.Value ? 1 : 0,
 				EffectiveHoldMul, EffectiveHoldFloor, CopyPaste.Value ? 1 : 0, AnimFix.Value ? 1 : 0, PowerFix.Value ? 1 : 0,
 				ExtraRecipeTypes.Value ?? "");
 		}

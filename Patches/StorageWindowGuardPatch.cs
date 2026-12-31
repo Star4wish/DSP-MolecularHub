@@ -6,7 +6,7 @@ namespace DSPMolecularHub
 {
 	/// <summary>
 	/// P4：枢纽仓库复用了原版 60 格 UI，但筛选/禁用/整理按钮会破坏 P2 的分配表（原版筛选按钮会清 type + 全部 filter）。
-	/// 这里拦截这几个入口：目标是枢纽仓库时默认禁止（DSPCore Options 的 Diagnostics/debug=true 可临时放行）。
+	/// 这里拦截这几个入口：目标是枢纽仓库时一律禁止（仅 Debug 构建下 Diagnostics/debug=true 可临时放行）。
 	/// </summary>
 	[HarmonyPatch]
 	internal static class StorageWindowGuardPatch
@@ -55,13 +55,17 @@ namespace DSPMolecularHub
 		{
 			try
 			{
-				if (!IsHubGrid(grid) || HotTune.Debug)
+				bool bypass = false;
+#if DEBUG
+				bypass = HotTune.Debug;
+#endif
+				if (!IsHubGrid(grid) || bypass)
 				{
 					return true;
 				}
 				if (blockedLogs++ < 20)
 				{
-					Plugin.Log.LogDebug($"[ui] 已拦截枢纽仓库格子的「{what}」操作（避免破坏分配表；debug=1 可临时放行）");
+					Plugin.Log.LogDebug($"[ui] 已拦截枢纽仓库格子的「{what}」操作（避免破坏分配表）");
 				}
 				return false;
 			}
@@ -93,13 +97,17 @@ namespace DSPMolecularHub
 		{
 			try
 			{
-				if (!IsHubStorage(window) || HotTune.Debug)
+				bool bypass = false;
+#if DEBUG
+				bypass = HotTune.Debug;
+#endif
+				if (!IsHubStorage(window) || bypass)
 				{
 					return true;
 				}
 				if (blockedLogs++ < 20)
 				{
-					Plugin.Log.LogDebug($"[ui] 已拦截枢纽仓库的「{what}」操作（避免破坏分配表；debug=1 可临时放行）");
+					Plugin.Log.LogDebug($"[ui] 已拦截枢纽仓库的「{what}」操作（避免破坏分配表）");
 				}
 				return false;
 			}

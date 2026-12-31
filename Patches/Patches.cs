@@ -42,10 +42,12 @@ internal static class Patches
 			ProcessPendingTakeover();
 			// H-C1：驱动已移到 GameLogic.FactoryStorageGameTick（主线程逻辑帧汇合点），
 			// 不再在 UI 帧驱动，也不受本地星球/窗口开关影响。
+#if DEBUG
 			if (HubLog.DebugOn)
 			{
 				DiagProbe.Tick();
 			}
+#endif
 		}
 		catch (Exception ex)
 		{
@@ -66,9 +68,9 @@ internal static class Patches
 		}
 		if (!HotTune.TickEnabled)
 		{
-			// 总开关只冻结生产驱动；调试快照/自检仍按逻辑帧推进（Release 下自检不编译）。
-			HubDebug.Drive();
+			// 总开关只冻结生产驱动；调试快照/自检仍按逻辑帧推进（Release 下两者都不编译）。
 #if DEBUG
+			HubDebug.Drive();
 			HubSelfTest.Tick();
 #endif
 			return;
@@ -139,8 +141,8 @@ internal static class Patches
 		finally
 		{
 			LastDriveMs = stopwatch.Elapsed.TotalMilliseconds;
-			HubDebug.Drive();
 #if DEBUG
+			HubDebug.Drive();
 			HubSelfTest.Tick();
 #endif
 		}

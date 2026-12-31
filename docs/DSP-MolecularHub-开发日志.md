@@ -335,3 +335,32 @@ DSP-MolecularHub/                 发布版源码（R2 包=dist\stage 的内容�
 - **`DSPQualitySystem` 建筑品质增速修复**（`Core/HubFeeder.cs`）：
   1. `QsValueOf` 由单类型 `PropertyInfo` 缓存改为 `Dictionary<Type, PropertyInfo> qsValueProps`，修复在 `QualityFixedString` / `QualityFixedFloat` 上抛 `TargetException` 的问题；
   2. `ApplyQualitySpeedBonus` 新增 `SyncSlotSpeedOverride`，在更新 `slot.speed` 后同步更新 `slot.speedOverride` 与 `extraSpeed`，同时保留 `3993` 提速科技的基准倍率缩放。
+
+---
+
+## 14. 2026-12-31 建造栏落格修复与开发期能力清理
+
+### 14.1 现象与根因
+- **现象**：枢纽没有出现在建造菜单「戴森球」分类（分类 8）第 1 排第 10 格（`BuildIndex=810`），建造栏里任何位置都找不到它。
+- **实机取证**：`UIBuildMenu.StaticLoad` 执行时物品 `6007` 的 `BuildIndex` 仍为 `0`、名称为 `Unknown Item`，`protos[8,10]` 为空；等 DSPCore 数据落库后 `BuildIndex` 才变成 `810`，但 `protos` 的投射时机已经过去。
+- **根因**：原版 `UIBuildMenu.StaticLoad()` 只执行一次且早于 DSPCore 应用本物品数据；只在 `Configure` 里写 `item.BuildIndex = 810` 不会触发建造栏重新投射。
+
+### 14.2 修法（DSPCore 0.3.0 建造栏绑定）
+- `Common/HubConst.cs` 新增 `BuildBarCategory = 8`、`BuildBarRow = 1`、`BuildBarIndex = 10`；`BuildIndex` 改为 `8*100+10=810`，保留作兼容兜底（其它 MOD 按它扫描占用）。
+- `Plugin.cs` 构建器链新增 `.BuildBar(HubConst.BuildBarCategory, HubConst.BuildBarRow, HubConst.BuildBarIndex, BuildBarConflictPolicy.KeepExisting)`；`Configure` 里的 `item.BuildIndex` 保留。
+- 选 `KeepExisting`：不抢占其它作者已声明的槽位；若该格被他人占用，DSPCore 会记 `buildbar.bind.failed`，需要硬占时改 `ReplaceExisting`。
+
+### 14.3 开发期能力清理（Release 不再编译）
+- `Common/ModConfig.cs`：`SelfTest` / `ProbeAnim` / `ProbeIns` / `ProbeStats` 四个隐藏诊断开关及其绑定、`Describe()` 里的 `selftest` 字段用 `#if DEBUG` 包裹；Diagnostics 段仅保留 `debug`，玩家可见名改为「调试日志」，说明改为只开详细日志。
+- `Common/HotTune.cs`：`SelfTest` / `ProbeAnim` / `ProbeIns` / `ProbeStats` 属性 `#if DEBUG`。
+- `Common/DiagProbe.cs`：整文件 `#if DEBUG`。
+- `Common/HubDebug.cs`：`hub-debug.json` 快照相关常量与方法 `#if DEBUG`；Release 仅保留 `AppendIntArray` 等字符串辅助。
+- `Patches/Patches.cs`：`DiagProbe.Tick()` / `HubDebug.Drive()` / `HubSelfTest.Tick()` 调用处 `#if DEBUG`。
+- `Patches/StorageWindowGuardPatch.cs`：仓库格子拦截的 `debug=1` 放行改为 `#if DEBUG`（Release 下一律拦截）。
+
+### 14.4 验证与产物
+- Release 构建：`0` 警告 / `0` 错误；产物 `bin/Release/DSP-MolecularHub.dll`（`244,736 B`，SHA256 `F755845C44361C2F631240A633B72ACB344861BF72FB5215ED72DC84D4A02035`）。**本节取代 §13.4 中当批产物的哈希记录。**
+- 离线校验：`tools/verify-migration.ps1 -GameDir <本机游戏目录>` **81 项 PASS**（含 112 项离线编解码）；注意脚本默认 `-GameDir` 为另一台机器的 `C:\Games\...`，本机需显式传参。
+- 实机：DSPCore 日志两次出现 `Applied build bar slot category 8, row 1, index 10 -> item 6007.`；`UIBuildMenu.protos[8,10]` 为物品 6007（第 9 格为机械黎明 2706）。取证用临时探针验证后已删除，未随包发布。
+- 成品 DLL 字符串检查：不含 `bbprobe` / `hub-debug.json` / `selftest` / `probe*` / `IcarusInject` / `HubSelfTest` / `DiagProbe`。
+- 打包：Thunderstore 包 `DSP_MolecularHub-0.3.0-r2modman.zip`（211,600 B，sha256 `b443eacc…`，条目全为正斜杠，manifest 描述 211 字符，图标 256×256）。

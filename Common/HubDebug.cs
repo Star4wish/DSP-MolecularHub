@@ -6,12 +6,12 @@ using System.Text;
 namespace DSPMolecularHub
 {
 	/// <summary>
-	/// 全局调试总闸（由 DSPCore Options 的 Diagnostics/debug 控制，修改后即时生效）。
-	/// 打开后：周期把每台枢纽的内部状态写成 JSON 快照，供游戏外/外部工具（含 IcarusII 桥）读取。
-	/// 这是后续 P1–P5 开发时的主要观测手段，不要在正式版里默认打开。
+	/// 日志/调试辅助。调试总闸由 DSPCore Options 的 Diagnostics/debug 控制（默认关闭，修改后即时生效）。
+	/// 快照写盘（hub-debug.json）只在 Debug 构建里存在；Release 只保留下面三个字符串辅助方法。
 	/// </summary>
 	internal static class HubDebug
 	{
+#if DEBUG
 		/// <summary>每多少「驱动 tick」（每次 GameTick 的 prefix/postfix 各一次）写一份快照。</summary>
 		internal const int SnapshotEveryDriveTicks = 300;
 
@@ -114,6 +114,7 @@ namespace DSPMolecularHub
 			}
 			sb.Append("]}");
 		}
+#endif
 
 		internal static void AppendIntArray(StringBuilder sb, int[] array)
 		{

@@ -95,7 +95,17 @@ namespace DSPMolecularHub
 
 		public const int TechId = 1993;
 
-		public const int BuildIndex = 810;
+		/// <summary>建造栏分类（从 1 开始；8 = 戴森球页）。</summary>
+		public const int BuildBarCategory = 8;
+
+		/// <summary>建造栏行（从 1 开始；1 = 原版第一排，>1 为 DSPCore 扩展行）。</summary>
+		public const int BuildBarRow = 1;
+
+		/// <summary>建造栏格位（从 1 开始；第 10 格对应 F10）。</summary>
+		public const int BuildBarIndex = 10;
+
+		/// <summary>原版 ItemProto.BuildIndex = 分类*100 + 格位。只作兼容兜底（其它 MOD 按它扫描占用），实际落格由 DSPCore 建造栏绑定投射。</summary>
+		public const int BuildIndex = BuildBarCategory * 100 + BuildBarIndex;
 
 		public const string ComponentKey = "MolecularAssemblyHub";
 
