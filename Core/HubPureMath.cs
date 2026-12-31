@@ -73,5 +73,49 @@ namespace DSPMolecularHub
 			}
 			return level;
 		}
+
+		/// <summary>计算无限提速科技「分子装配加速」已完成的等级数（未解锁时 curLevel 从 1 起算）。</summary>
+		internal static int CompletedSpeedTechLevels(bool unlocked, int curLevel, int maxLevel)
+		{
+			int cap = Math.Max(0, maxLevel);
+			if (unlocked)
+			{
+				return Math.Max(1, cap);
+			}
+			int done = curLevel - 1;
+			if (done < 0)
+			{
+				done = 0;
+			}
+			if (cap > 0 && done > cap)
+			{
+				done = cap;
+			}
+			return done;
+		}
+
+		/// <summary>按已完成提速科技等级加算每槽制造速度（基准 1× = 10000，每级 +1×）。</summary>
+		internal static int ComputeBaseSlotSpeedInt(int completedLevels)
+		{
+			int lvl = Math.Max(0, completedLevels);
+			if (lvl > 10000)
+			{
+				lvl = 10000;
+			}
+			return 10000 * (1 + lvl);
+		}
+
+		/// <summary>提速科技第 level 级（1 起算）所需哈希数，对标原版 3904 研究速度 Ⅳ。</summary>
+		internal static long SpeedTechHashNeeded(int level)
+		{
+			int lvl = Math.Max(1, level);
+			return (long)lvl * 14400000L;
+		}
+
+		/// <summary>提速科技第 level 级（1 起算）所需宇宙矩阵（白糖）数量。</summary>
+		internal static long SpeedTechWhiteMatrices(int level)
+		{
+			return SpeedTechHashNeeded(level) * 2L / 3600L;
+		}
 	}
 }

@@ -520,9 +520,9 @@ namespace DSPMolecularHub
 			HubUiHelpers.SetText(_insStatusBadge, HubUiHelpers.StatusLabel(snap.Status));
 			HubUiHelpers.SetColor(_insStatusBadge, statusColor);
 
-			float speedMul = (snap.Speed > 0 ? snap.Speed / 10000f : 1f);
-			// 原版 timeSpend 单位为 tick×10000（1s = 60 tick × 10000 = 600000）
-			float cycleSec = (snap.TimeSpend > 0 ? (float)snap.TimeSpend / (600000f * Mathf.Max(0.01f, speedMul)) : 0f);
+			// 与原版一致：SpeedOverride 优先、Speed 兜底；原版 timeSpend 单位为 tick×10000（1s = 600000）
+			float speedMul = HubSlotRateMath.EffectiveSpeed(snap);
+			float cycleSec = HubSlotRateMath.CycleSeconds(snap);
 			HubUiHelpers.SetText(_insCycleInfo, HubText.TF("molecularHubSlotCycleInfo", cycleSec, speedMul));
 
 			_insProgressBar.SetProgress(snap.Progress01);

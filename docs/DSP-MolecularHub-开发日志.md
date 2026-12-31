@@ -304,3 +304,34 @@ DSP-MolecularHub/                 发布版源码（R2 包=dist\stage 的内容�
 - **科技 1993 坐标**：`HubConst.TechPosition` 由 `(72f, -4f)` 改为 `(125f, -4f)`。
 - **校验脚本同步**：`tools/verify-migration.ps1` 删除 `Mod.RegisterTab(...)` 源码断言与 `DSPCore.ModExtensions::RegisterTab` IL 元数据检查，新增 `TabSlot.Vanilla(2), 4, 10` 与 `r.GridIndex = hubItem.GridIndex` 两条 `Plugin.cs` 断言。
 - **验证结论**：Release 构建 0 Error / 0 Warning；`HubStateCodec.Tests` 100/100 PASS。本批次未改物品/配方/科技 ID、槽位与存档格式。
+
+---
+
+## 13. 2026-12-31 图标重制、白糖无限提速科技与机械黎明联动
+
+### 13.1 图标重制与挂载方式
+- **物品/配方图标** `Resources/molecularhub-item.png`（80×80 RGBA 透明底）与封面 `icon.png`（256×256 RGBA）：直接基于原版重组制造台 `tools/icons/assembler-4.png`（64×64 RGBA）保持原轮廓与透明通道，通过 HSV/明度平滑掩码调色为深墨青钢体 + 拉丝暗金边饰 + 柔和青绿光束，并使用预乘 Alpha Lanczos 重采样消除边缘白/黑晕。
+- **科技图标**：`Resources/molecularhub-tech.png`（1993）与 `Resources/molecularhub-speed-tech.png`（3993）由 DSH 调用 Seedream 5.5（`doubao-seedream-5-5-261028`）绘制，8× 超采样圆角 Alpha 蒙版缩至 80×80 RGBA；原始 1K PNG 留存于 `assets/seedream-raw/`。
+- **DSPCore 0.3.0 公开 API 约束**：当前 `refs/DSPCore.dll`（SHA256 `6C438A30...CF906E`）的 `ItemProtoBuilder/RecipeProtoBuilder/TechProtoBuilder.IconFromEmbedded` 均为 `internal`。因此改为将三张 PNG 以 `EmbeddedResource` 编入 DLL，启动时经 `ExtractEmbeddedIconIfMissing`（逐字节比对覆盖更新）同步至插件目录 `Resources\`，再用公开 API `Mod.Resources.MountIconDirectory(iconDir, "molecularhub/")` 挂载并绑定为 `molecularhub/*`；`OnLoadingFinished` 仅在存在 `Resources/molecularhub-hub.png` 磁盘覆写文件时调用旧 `HubIcon.Apply`。
+
+### 13.2 无限提速科技「分子装配加速」（`ID=3993`）
+- **常量/稳定键**（`Common/HubConst.cs`）：`StableSpeedTechKey = "molecular-hub-speed-tech"`、`SpeedTechId = 3993`、`SpeedTechMaxLevel = 10000`、`SpeedTechLevelCoef1 = 14400000`、`SpeedTechMatrixPoints = 2`、`SpeedTechPosition = (9f, -55f)`（`TechPage.Upgrade`，紧邻原版研究速度 `3901–3904` 的 `Y=-51` 行）；`PreTechsImplicit = [RuntimeTechId, 1508]`。
+- **曲线公式**（`Core/HubPureMath.cs`）：`GetHashNeeded(level) = 0 + level × 14400000`，白糖 = `hash × 2 ÷ 3600`（Lv.1 = 14.4M hash / 8,000 白糖，Lv.2 = 28.8M / 16,000）；每完成 1 级加算 `+10000`（`+1×`），`ComputeBaseSlotSpeedInt(n) = 10000 × (1 + n)`。
+- **运行时同步**（`Core/HubFeeder.cs`、`Core/HubComponent.cs`、`Core/GridAllocator.cs`）：`ApplyQualitySpeedBonus()` 不再因缺少 `DSPQualitySystem` 早退；记录 `lastAppliedSpeedTechLevels`，科技等级变化时立即刷新全部 8 槽并同步写入 `slot.speed` 与 `slot.speedOverride`（若装有 QS 则继续叠乘品质倍率）；新建/重置槽位默认读取 `CurrentBaseSlotSpeedInt()`。
+- **显示与本地化**（`Common/HubText.cs`）：`ItemProto.GetPropValue` 动态返回 `(1 + completed) + "x8"`；新增 `TechProto.UnlockFunctionText` 后置补丁显示双语 `+1× 分子装配枢纽槽位制造速度`。
+
+### 13.3 机械黎明 MOD 联动（`org.xcm.dsp.mechdawn`）
+- **检测方式**：`HubConst.IsMechanicalDawnLoaded()` 读取 `Chainloader.PluginInfos`（不新增 `[BepInDependency]`，维持 `verify-migration.ps1` 的单硬依赖 `org.dspmodding.dspcore` 契约）。
+- **覆写目标**：检测到机械黎明时，将科技 `1993` 设为 `Items=[RuntimeItemId]`、`ItemPoints=[1]`、`HashNeeded=3600L`、`IsLabTech=false`（仅手动研究）、`PropertyOverrideItems=[RuntimeItemId]`、`PropertyItemCounts=[1]`，并同步重建 `itemArray` / `PropertyOverrideItemArray`。
+- **覆盖优先级**：在 `RegisterContent`、`OnLoadingFinished`、`Patches.TechProto_Preload_Postfix`（`Priority.Last`，确保晚于机械黎明的 `TechProto.Preload` Prefix）以及 `OnDspCoreUpdate` 首次 `GameMain.history != null` 时（若未解锁且 `hashUploaded==0` 则同步 `techStates[id].hashNeeded = 3600L`）四处一致兜底。
+
+### 13.4 验证与部署状态
+- Release 构建：`0` 警告 / `0` 错误；产物 `bin/Release/DSP-MolecularHub.dll`（`282,624 B`，SHA256 `E7328339D3AB28C852AB4D0178C49A3CF963A53ECD96CB6A96C4876DDE3654F9`）。
+- 离线校验：`tools/verify-migration.ps1` **81 项 PASS**；`HubStateCodec.Tests` **112 项 PASS**（新增 `PureMathSpeedTechCurves` 12 条断言）。
+- 部署与实机：已复制 DLL、`icon.png`、`Resources/*.png` 至游戏 `BepInEx\plugins\DSP-MolecularHub\`，并在 `TESTMD` 实机验证加载与槽位控制台 UI（`verify_md_5.png`）通过，`0` 运行期异常。
+
+### 13.5 2026-12-31 UI 实际生产速度与 `DSPQualitySystem` 共存修复
+- **实际速率显示修复**（`UI/HubUiModels.cs`、`UI/HubWindow.cs`、`UI/HubSlotsView.cs`）：新增 `HubSlotRateMath`，取代原先基于 `Time.realtimeSinceStartup` 2s 墙钟窗口与整数 `CycleCount` 差值的估算方法，确保原料充足时 UI 实际生产速度与配方速度精确一致。
+- **`DSPQualitySystem` 建筑品质增速修复**（`Core/HubFeeder.cs`）：
+  1. `QsValueOf` 由单类型 `PropertyInfo` 缓存改为 `Dictionary<Type, PropertyInfo> qsValueProps`，修复在 `QualityFixedString` / `QualityFixedFloat` 上抛 `TargetException` 的问题；
+  2. `ApplyQualitySpeedBonus` 新增 `SyncSlotSpeedOverride`，在更新 `slot.speed` 后同步更新 `slot.speedOverride` 与 `extraSpeed`，同时保留 `3993` 提速科技的基准倍率缩放。

@@ -778,7 +778,7 @@ namespace DSPMolecularHub
 			slot.extraCycleCount = 0;
 			if (slot.speed <= 0)
 			{
-				slot.speed = HubConst.SlotSpeedInt;
+				slot.speed = CurrentBaseSlotSpeedInt();
 			}
 			slot.speedOverride = slot.speed;
 

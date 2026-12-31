@@ -24,6 +24,7 @@ namespace DSPMolecularHub.Tests
 				RejectsNegativeRecipe();
 				PureMathSplitsIncByCount();
 				PureMathFeedLevelDerivation();
+				PureMathSpeedTechCurves();
 				TemplateCodeRoundTripsChineseAndEnglish();
 				TemplateCodeToleratesWhitespaceAndNewlines();
 				TemplateCodeEmptyTemplateRoundTrip();
@@ -504,6 +505,22 @@ namespace DSPMolecularHub.Tests
 		private static void ByteArrayToStream(byte[] source, MemoryStream target)
 		{
 			target.Write(source, 0, source.Length);
+		}
+
+		private static void PureMathSpeedTechCurves()
+		{
+			Check(HubPureMath.CompletedSpeedTechLevels(false, 1, 10000) == 0, "speed tech lv1 not started => 0 completed");
+			Check(HubPureMath.CompletedSpeedTechLevels(false, 2, 10000) == 1, "speed tech lv2 in progress => 1 completed");
+			Check(HubPureMath.CompletedSpeedTechLevels(false, 5, 10000) == 4, "speed tech lv5 in progress => 4 completed");
+			Check(HubPureMath.CompletedSpeedTechLevels(true, 10000, 10000) == 10000, "speed tech unlocked => max completed");
+			Check(HubPureMath.ComputeBaseSlotSpeedInt(0) == 10000, "0 levels => 1x slot speed");
+			Check(HubPureMath.ComputeBaseSlotSpeedInt(1) == 20000, "1 level => 2x slot speed (additive +1x)");
+			Check(HubPureMath.ComputeBaseSlotSpeedInt(2) == 30000, "2 levels => 3x slot speed (additive +1x)");
+			Check(HubPureMath.ComputeBaseSlotSpeedInt(10000) == 100010000, "10000 levels => 10001x slot speed");
+			Check(HubPureMath.SpeedTechHashNeeded(1) == 14400000L, "speed tech lv1 hash = 14.4M (matches vanilla 3904)");
+			Check(HubPureMath.SpeedTechHashNeeded(2) == 28800000L, "speed tech lv2 hash = 28.8M");
+			Check(HubPureMath.SpeedTechWhiteMatrices(1) == 8000L, "speed tech lv1 white cubes = 8000");
+			Check(HubPureMath.SpeedTechWhiteMatrices(2) == 16000L, "speed tech lv2 white cubes = 16000");
 		}
 
 		private static bool Same(int[] a, int[] b)

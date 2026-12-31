@@ -32,6 +32,57 @@ namespace DSPMolecularHub
 
 		public const string StableTechKey = "molecular-hub-tech";
 
+		public const string StableSpeedTechKey = "molecular-hub-speed-tech";
+
+		public const int SpeedTechId = 3993;
+
+		public static int RuntimeTechId = 1993;
+
+		public static int RuntimeSpeedTechId = 3993;
+
+		public const int SpeedTechMaxLevel = 10000;
+
+		// 对标原版研究速度 Ⅳ（3904）：GetHashNeeded(level) = 0 + level × 14400000，每哈希 2 点白糖（Lv.1 = 8000 白糖）。
+		public const int SpeedTechLevelCoef1 = 14400000;
+
+		public const int SpeedTechMatrixPoints = 2;
+
+		public static readonly Vector2 SpeedTechPosition = new Vector2(9f, -55f);
+
+		public const string MechanicalDawnGuid = "org.xcm.dsp.mechdawn";
+
+		public const long MechanicalDawnHashNeeded = 3600L;
+
+		public const int MechanicalDawnItemPoints = 1;
+
+		public const string EmbeddedItemIcon = "DSPMolecularHub.Resources.molecularhub-item.png";
+
+		public const string EmbeddedTechIcon = "DSPMolecularHub.Resources.molecularhub-tech.png";
+
+		public const string EmbeddedSpeedTechIcon = "DSPMolecularHub.Resources.molecularhub-speed-tech.png";
+
+		private static bool? mechanicalDawnDetected;
+
+		public static bool IsMechanicalDawnLoaded()
+		{
+			if (mechanicalDawnDetected.HasValue)
+			{
+				return mechanicalDawnDetected.Value;
+			}
+			bool found = false;
+			try
+			{
+				found = BepInEx.Bootstrap.Chainloader.PluginInfos != null
+					&& BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(MechanicalDawnGuid);
+			}
+			catch
+			{
+				found = false;
+			}
+			mechanicalDawnDetected = found;
+			return found;
+		}
+
 		public const string BlueprintBlockId = GUID + ".blueprint.recipes";
 
 		public const string KEYWORD = "molecularhub";

@@ -49,6 +49,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Resources\molecularhub-item.png" />
+    <EmbeddedResource Include="Resources\molecularhub-tech.png" />
+    <EmbeddedResource Include="Resources\molecularhub-speed-tech.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- DSPCore 0.3.0 作者侧引用（官方包 plugins/DSPCore/DSPCore.dll，SHA256 6C438A30...CF906E）。
          仅编译引用、Private=false；DSPCore 由玩家作为独立前置安装，绝不随本模组发布。 -->
     <Reference Include="DSPCore">

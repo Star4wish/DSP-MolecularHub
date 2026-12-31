@@ -33,6 +33,8 @@ namespace DSPMolecularHub
 
 		private bool recipeTierAlignedInGame;
 
+		private bool mechDawnTechSynced;
+
 		private string _lastTintedFields = "";
 
 		public static string PluginDir
@@ -73,6 +75,22 @@ namespace DSPMolecularHub
 				Mod.SetDisplayName("molecularHubName");
 				HubText.Register(Mod);
 				ModConfig.Init(Mod);
+
+				// 图标目录：先把内嵌 Seedream 5.5 图标同步到插件目录下的 Resources\，再由 DSPCore 公开 API 挂载。
+				try
+				{
+					string iconDir = Path.Combine(Mod.RootPath ?? PluginDir, "Resources");
+					Directory.CreateDirectory(iconDir);
+					ExtractEmbeddedIconIfMissing(HubConst.EmbeddedItemIcon, Path.Combine(iconDir, "molecularhub-item.png"));
+					ExtractEmbeddedIconIfMissing(HubConst.EmbeddedTechIcon, Path.Combine(iconDir, "molecularhub-tech.png"));
+					ExtractEmbeddedIconIfMissing(HubConst.EmbeddedSpeedTechIcon, Path.Combine(iconDir, "molecularhub-speed-tech.png"));
+					Mod.Resources.MountIconDirectory(iconDir, "molecularhub/");
+					Log.LogDebug("[icon] 已挂载虚拟图标目录 Resources -> molecularhub/");
+				}
+				catch (Exception exIcon)
+				{
+					Log.LogWarning("[icon] 挂载自定义图标目录失败（回退原版 Mk.IV 图标）：" + exIcon.Message);
+				}
 
 				// 原型：DSPCore Data/DataPostLoad 批量管线（稳定 ID + 模型/预制体深克隆 + 构建器）。
 				Mod.Data(RegisterContent, o => o.Purpose = "MolecularHub 物品/模型/配方/科技");
@@ -144,6 +162,31 @@ namespace DSPMolecularHub
 						Log.LogWarning("运行时对齐配方等级失败（不影响生产）：" + ex.Message);
 					}
 				}
+				if (!mechDawnTechSynced && GameMain.history != null && HubConst.IsMechanicalDawnLoaded())
+				{
+					mechDawnTechSynced = true;
+					try
+					{
+						TechProto t = ((LDB.techs != null) ? LDB.techs.Select(HubConst.RuntimeTechId) : null);
+						if (t != null)
+						{
+							EnforceMechanicalDawnTech1993(t);
+						}
+						if (GameMain.history.techStates != null && GameMain.history.techStates.TryGetValue(HubConst.RuntimeTechId, out TechState ts))
+						{
+							if (!ts.unlocked && ts.hashUploaded == 0L && ts.hashNeeded != HubConst.MechanicalDawnHashNeeded)
+							{
+								ts.hashNeeded = HubConst.MechanicalDawnHashNeeded;
+								GameMain.history.techStates[HubConst.RuntimeTechId] = ts;
+								Log.LogDebug($"[mechdawn] 已同步科技 {HubConst.RuntimeTechId} 运行期 hashNeeded={HubConst.MechanicalDawnHashNeeded}");
+							}
+						}
+					}
+					catch (Exception exMd)
+					{
+						Log.LogWarning("[mechdawn] 运行期同步科技 1993 失败：" + exMd.Message);
+					}
+				}
 				if (hubItem != null && !recipeTierAlignedInGame && GameMain.mainPlayer != null)
 				{
 					recipeTierAlignedInGame = true;
@@ -208,7 +251,7 @@ namespace DSPMolecularHub
 					HubConst.VanillaMk4ItemId,
 					modelIndex: HubConst.ModelId)
 				.Name("molecularHubName")
-				.Icon(HubConst.VanillaMk4Icon);
+				.Icon("molecularhub/molecularhub-item", HubConst.VanillaMk4Icon);
 			hubBuilder
 				.Description("molecularHubDesc")
 				.StackSize(50)
@@ -251,7 +294,7 @@ namespace DSPMolecularHub
 					inputs: recipeInputs,
 					outputs: recipeOutputs)
 				.Name("molecularHubName")
-				.Icon(HubConst.VanillaMk4Icon)
+				.Icon("molecularhub/molecularhub-item", HubConst.VanillaMk4Icon)
 				.Handcraft(true)
 				.Configure(r =>
 				{
@@ -265,23 +308,162 @@ namespace DSPMolecularHub
 			HubConst.RuntimeRecipeId = recipeProto.ID;
 			Log.LogDebug($"DSPCore 已登记枢纽配方：稳定键 {HubConst.StableRecipeKey} → 运行期 ID {recipeProto.ID}（材料 {HubConst.BlueAssemblerId}×8 / {HubConst.QuantumChipId}×16 / {HubConst.WhiteClawId}×20 → 枢纽×1，{4.0} 秒）");
 
+			bool mechDawn = HubConst.IsMechanicalDawnLoaded();
+			ResearchCost techCost = mechDawn
+				? ResearchCost.Hash(HubConst.MechanicalDawnHashNeeded, new[] { new ItemAmount(hubItem.ID, HubConst.MechanicalDawnItemPoints) })
+				: ResearchCost.Hash(HubConst.HashNeeded, new[] { new ItemAmount(HubConst.UniverseMatrixId, HubConst.MatrixItemPoints) });
 			TechProtoBuilder techBuilder = ctx.CreateTech(
 					new ProtoStableId(HubConst.StableTechKey, HubConst.TechId),
-					ResearchCost.Hash(HubConst.HashNeeded, new[] { new ItemAmount(HubConst.UniverseMatrixId, HubConst.MatrixItemPoints) }))
+					techCost)
 				.Name("molecularHubName")
 				.Page(TechPage.Technology)
-				.Icon(HubConst.VanillaMk4Icon)
+				.Icon("molecularhub/molecularhub-tech", HubConst.VanillaMk4Icon)
 				.Description("molecularHubTechDesc", "molecularHubTechConclusion")
 				.PreTech(HubConst.TechPreTechId)
 				.UnlockRecipe(recipeProto.ID)
 				.Position(HubConst.TechPosition.x, HubConst.TechPosition.y)
+				.LabTech(!mechDawn)
 				.Configure(t =>
 				{
 					t.PreTechs = new[] { HubConst.TechPreTechId };
 					t.PreTechsImplicit = Array.Empty<int>();
+					if (mechDawn)
+					{
+						t.PropertyOverrideItems = new[] { hubItem.ID };
+						t.PropertyItemCounts = new[] { 1 };
+					}
 				});
 			TechProto techProto = techBuilder.Proto;
-			Log.LogDebug($"DSPCore 已登记枢纽科技：稳定键 {HubConst.StableTechKey} → 运行期 ID {techProto.ID}（前置 {HubConst.TechPreTechId}，矩阵 {HubConst.UniverseMatrixId}×{HubConst.MatrixItemPoints}，Hash {HubConst.HashNeeded}，解锁配方 {techProto.UnlockRecipes[0]}）");
+			HubConst.RuntimeTechId = techProto.ID;
+			if (mechDawn)
+			{
+				Log.LogMessage($"[mechdawn] 检测到机械黎明 MOD：科技 {techProto.ID} 改为手动研究，材料 {hubItem.ID}×1，Hash={HubConst.MechanicalDawnHashNeeded}");
+			}
+			else
+			{
+				Log.LogDebug($"DSPCore 已登记枢纽科技：稳定键 {HubConst.StableTechKey} → 运行期 ID {techProto.ID}（前置 {HubConst.TechPreTechId}，矩阵 {HubConst.UniverseMatrixId}×{HubConst.MatrixItemPoints}，Hash {HubConst.HashNeeded}，解锁配方 {techProto.UnlockRecipes[0]}）");
+			}
+
+			TechProtoBuilder speedTechBuilder = ctx.CreateTech(
+					new ProtoStableId(HubConst.StableSpeedTechKey, HubConst.SpeedTechId),
+					ResearchCost.Hash(HubConst.SpeedTechLevelCoef1, new[] { new ItemAmount(HubConst.UniverseMatrixId, HubConst.SpeedTechMatrixPoints) }))
+				.Name("molecularHubSpeedTechName")
+				.Page(TechPage.Upgrade)
+				.Icon("molecularhub/molecularhub-speed-tech", HubConst.VanillaMk4Icon)
+				.Description("molecularHubSpeedTechDesc", "molecularHubSpeedTechConclusion")
+				.LabTech(true)
+				.Position(HubConst.SpeedTechPosition.x, HubConst.SpeedTechPosition.y)
+				.Configure(t =>
+				{
+					t.Level = 1;
+					t.MaxLevel = HubConst.SpeedTechMaxLevel;
+					t.HashNeeded = 0L;
+					t.LevelCoef1 = HubConst.SpeedTechLevelCoef1;
+					t.LevelCoef2 = 0;
+					t.PreTechs = Array.Empty<int>();
+					t.PreTechsImplicit = new[] { techProto.ID, HubConst.UniverseMatrixTechId };
+					t.Published = true;
+					t.IsHiddenTech = false;
+					t.IsObsolete = false;
+				});
+			TechProto speedTechProto = speedTechBuilder.Proto;
+			HubConst.RuntimeSpeedTechId = speedTechProto.ID;
+			Log.LogDebug($"DSPCore 已登记枢纽提速科技：稳定键 {HubConst.StableSpeedTechKey} → 运行期 ID {speedTechProto.ID}（Lv.1..{HubConst.SpeedTechMaxLevel}，Coef1={HubConst.SpeedTechLevelCoef1}，白糖×{HubConst.SpeedTechMatrixPoints}/hash，每级 +1× 槽速）");
+		}
+
+		internal static void EnforceMechanicalDawnTech1993(TechProto tech)
+		{
+			if (!HubConst.IsMechanicalDawnLoaded() || tech == null || tech.ID != HubConst.RuntimeTechId)
+			{
+				return;
+			}
+			int itemId = HubConst.RuntimeItemId;
+			tech.Items = new[] { itemId };
+			tech.ItemPoints = new[] { HubConst.MechanicalDawnItemPoints };
+			tech.HashNeeded = HubConst.MechanicalDawnHashNeeded;
+			tech.IsLabTech = false;
+			tech.PropertyOverrideItems = new[] { itemId };
+			tech.PropertyItemCounts = new[] { 1 };
+			if (LDB.items != null)
+			{
+				ItemProto hub = LDB.items.Select(itemId);
+				if (hub != null)
+				{
+					tech.itemArray = new[] { hub };
+				}
+			}
+			tech.PropertyOverrideItemArray = new[] { new IDCNT(itemId, 1) };
+		}
+
+		private static void ExtractEmbeddedIconIfMissing(string resourceName, string targetPath)
+		{
+			Assembly asm = typeof(Plugin).Assembly;
+			using (Stream stream = asm.GetManifestResourceStream(resourceName))
+			{
+				if (stream == null)
+				{
+					Log.LogWarning("[icon] 找不到内嵌资源：" + resourceName);
+					return;
+				}
+				byte[] embedded;
+				using (MemoryStream ms = new MemoryStream())
+				{
+					stream.CopyTo(ms);
+					embedded = ms.ToArray();
+				}
+				if (File.Exists(targetPath))
+				{
+					byte[] existing = File.ReadAllBytes(targetPath);
+					if (existing.Length == embedded.Length)
+					{
+						bool same = true;
+						for (int i = 0; i < embedded.Length; i++)
+						{
+							if (existing[i] != embedded[i])
+							{
+								same = false;
+								break;
+							}
+						}
+						if (same)
+						{
+							return;
+						}
+					}
+				}
+				File.WriteAllBytes(targetPath, embedded);
+			}
+		}
+
+		private static void EnforceSpeedTechFields()
+		{
+			if (LDB.techs == null)
+			{
+				return;
+			}
+			TechProto speedTech = LDB.techs.Select(HubConst.RuntimeSpeedTechId);
+			if (speedTech == null)
+			{
+				return;
+			}
+			speedTech.Level = 1;
+			speedTech.MaxLevel = HubConst.SpeedTechMaxLevel;
+			speedTech.HashNeeded = 0L;
+			speedTech.LevelCoef1 = HubConst.SpeedTechLevelCoef1;
+			speedTech.LevelCoef2 = 0;
+			speedTech.IsLabTech = true;
+			speedTech.Published = true;
+			speedTech.IsHiddenTech = false;
+			speedTech.IsObsolete = false;
+			if (speedTech.Items == null || speedTech.Items.Length != 1 || speedTech.Items[0] != HubConst.UniverseMatrixId)
+			{
+				speedTech.Items = new[] { HubConst.UniverseMatrixId };
+			}
+			if (speedTech.ItemPoints == null || speedTech.ItemPoints.Length != 1 || speedTech.ItemPoints[0] != HubConst.SpeedTechMatrixPoints)
+			{
+				speedTech.ItemPoints = new[] { HubConst.SpeedTechMatrixPoints };
+			}
+			speedTech.PreTechsImplicit = new[] { HubConst.RuntimeTechId, HubConst.UniverseMatrixTechId };
 		}
 
 		/// <summary>DSPCore CoreDataPhase.PostLoad：缓存/图标已重建完成后的收尾（对齐黑台配方等级、材质染色、自定义图标）。</summary>
@@ -335,11 +517,27 @@ namespace DSPMolecularHub
 			}
 			try
 			{
-				HubIcon.Apply(hubItem);
+				string diskOverride = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Resources", "molecularhub-hub.png");
+				if (File.Exists(diskOverride))
+				{
+					HubIcon.Apply(hubItem);
+				}
 			}
 			catch (Exception ex5)
 			{
-				Log.LogWarning("生成青金色图标失败（不影响功能）：" + ex5.Message);
+				Log.LogWarning("应用磁盘自定义图标失败（保留内嵌图标）：" + ex5.Message);
+			}
+			try
+			{
+				EnforceSpeedTechFields();
+				if (HubConst.IsMechanicalDawnLoaded() && LDB.techs != null)
+				{
+					EnforceMechanicalDawnTech1993(LDB.techs.Select(HubConst.RuntimeTechId));
+				}
+			}
+			catch (Exception ex6)
+			{
+				Log.LogWarning("复核枢纽科技参数失败：" + ex6.Message);
 			}
 		}
 

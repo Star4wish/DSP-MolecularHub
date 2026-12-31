@@ -381,7 +381,7 @@ namespace DSPMolecularHub
 			if (HubConst.StorageMode)
 			{
 				int assemblerId0 = factory.entityPool[entityId].assemblerId;
-				int num3 = factorySystem.NewAssemblerComponent(entityId, 10000);
+				int num3 = factorySystem.NewAssemblerComponent(entityId, CurrentBaseSlotSpeedInt());
 				factory.entityPool[entityId].assemblerId = assemblerId0;
 				if (num3 <= 0)
 				{
@@ -396,7 +396,7 @@ namespace DSPMolecularHub
 			}
 			int num2 = -1;
 			int assemblerId = factory.entityPool[entityId].assemblerId;
-			num = factorySystem.NewAssemblerComponent(entityId, 10000);
+			num = factorySystem.NewAssemblerComponent(entityId, CurrentBaseSlotSpeedInt());
 			if (num <= 0)
 			{
 				Plugin.Log.LogError($"枢纽槽位 {index} 分配 assemblerPool 组件失败（返回 {num}），该槽位本次不可用。");

@@ -51,12 +51,9 @@ namespace DSPMolecularHub
 		private HubInventoryView _inventoryView;
 		private HubTemplateView _templateView;
 
-		// 10Hz 数据与速率采样（实例字段，避免跨档污染）
+		// 10Hz 快照与理论产能（由快照直接推导，不再依赖墙钟差分）
 		private readonly HubSlotUiSnapshot[] _snapshots = new HubSlotUiSnapshot[SlotCount];
-		private readonly float[] rateStamp = new float[SlotCount];
-		private readonly int[] rateCycle = new int[SlotCount];
 		private readonly float[] ratePerMin = new float[SlotCount];
-		private readonly int[] rateLastRecipe = new int[SlotCount];
 		private float _nextUiRefresh;
 
 		private int _firstMissingSlot = -1;
@@ -268,9 +265,7 @@ namespace DSPMolecularHub
 			}
 			_pickingSlot = -1;
 			_selectedSlot = PickInitialSlot();
-			Array.Clear(rateStamp, 0, rateStamp.Length);
 			Array.Clear(ratePerMin, 0, ratePerMin.Length);
-			Array.Clear(rateLastRecipe, 0, rateLastRecipe.Length);
 			_nextUiRefresh = 0f;
 
 			if (!active)
@@ -725,8 +720,7 @@ namespace DSPMolecularHub
 				return;
 			}
 
-			// 采样 8 槽快照与速率 + 统计异常胶囊
-			float now = Time.realtimeSinceStartup;
+			// 采样 8 槽快照与理论产能 + 统计异常胶囊
 			int missingCount = 0;
 			int fullCount = 0;
 			int noPowerCount = 0;
@@ -738,25 +732,7 @@ namespace DSPMolecularHub
 			{
 				HubSlotUiSnapshot snap = hub.GetSlotUiSnapshot(i);
 				_snapshots[i] = snap;
-
-				if (snap.RecipeId != rateLastRecipe[i])
-				{
-					rateLastRecipe[i] = snap.RecipeId;
-					rateStamp[i] = now;
-					rateCycle[i] = snap.CycleCount;
-					ratePerMin[i] = 0f;
-				}
-				else if (rateStamp[i] <= 0f)
-				{
-					rateStamp[i] = now;
-					rateCycle[i] = snap.CycleCount;
-				}
-				else if (now - rateStamp[i] >= 2f)
-				{
-					ratePerMin[i] = (float)(snap.CycleCount - rateCycle[i]) * 60f / (now - rateStamp[i]);
-					rateStamp[i] = now;
-					rateCycle[i] = snap.CycleCount;
-				}
+				ratePerMin[i] = HubSlotRateMath.ItemsPerMin(snap);
 
 				if (snap.Status == HubSlotStatus.MissingInput)
 				{

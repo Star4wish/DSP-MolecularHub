@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace DSPMolecularHub
@@ -42,13 +43,39 @@ namespace DSPMolecularHub
 		private static Func<int, int, byte> qsGetBuildingInc;
 		private static Func<int, bool, float, float, float> qsSpeedFactorFor;
 		private static Func<int, double> qsSpeedBonusFrom;
-		private static System.Reflection.PropertyInfo qsValueProp;
+		// Bug 修复：QS 的 OptionEntry<bool> / QualityFixedString / QualityFixedFloat 各自有 Value 属性，
+		// 必须按持有者实际类型分别缓存，不能共用首次取到的 OptionEntry<bool>.Value。
+		private static readonly Dictionary<Type, System.Reflection.PropertyInfo> qsValueProps = new Dictionary<Type, System.Reflection.PropertyInfo>();
 		private static int qsSpeedApplyTicks;
 		private static object qsSpeedBonusSwitch;
 		private static object qsSpeedMode;
 		private static object qsSpeedPerPoint;
 		private static object qsSpeedMaxBonus;
 		private static int qsSpeedLogs;
+
+		private int lastAppliedSpeedTechLevels = -1;
+
+		internal static int GetSpeedTechCompletedLevels()
+		{
+			try
+			{
+				if (GameMain.history == null || DSPGame.IsMenuDemo)
+				{
+					return 0;
+				}
+				TechState ts = GameMain.history.TechState(HubConst.RuntimeSpeedTechId);
+				return HubPureMath.CompletedSpeedTechLevels(ts.unlocked, ts.curLevel, ts.maxLevel);
+			}
+			catch
+			{
+				return 0;
+			}
+		}
+
+		internal static int CurrentBaseSlotSpeedInt()
+		{
+			return HubPureMath.ComputeBaseSlotSpeedInt(GetSpeedTechCompletedLevels());
+		}
 
 		// ===== 驱动 =====
 
@@ -698,13 +725,19 @@ namespace DSPMolecularHub
 			}
 			try
 			{
-				if (qsValueProp == null)
+				Type type = holder.GetType();
+				System.Reflection.PropertyInfo prop;
+				lock (qsValueProps)
 				{
-					qsValueProp = holder.GetType().GetProperty("Value");
+					if (!qsValueProps.TryGetValue(type, out prop))
+					{
+						prop = type.GetProperty("Value");
+						qsValueProps[type] = prop;
+					}
 				}
-				if (qsValueProp != null)
+				if (prop != null)
 				{
-					return qsValueProp.GetValue(holder, null);
+					return prop.GetValue(holder, null);
 				}
 			}
 			catch
@@ -774,42 +807,102 @@ namespace DSPMolecularHub
 			return 1f;
 		}
 
-		/// <summary>每 tick（幂等）把枢纽建筑品质折算成槽位生产速度：speed = 基准 × 品质倍数。</summary>
+		/// <summary>
+		/// 按槽位当前增产策略与喂入等级重算 speedOverride / extraSpeed（与原版 AssemblerComponent.InternalUpdate 同式）。
+		/// 额外产出：speedOverride = speed，extraSpeed = speed × incTableMilli[level] × 10 + 0.1；
+		/// 生产加速：extraSpeed = 0，speedOverride = speed × (1 + accTableMilli[level]) + 0.1。
+		/// </summary>
+		private void SyncSlotSpeedOverride(int slotIndex, ref AssemblerComponent slot)
+		{
+			int level = SlotInputLevel(slotIndex, ref slot);
+			if (level < 0)
+			{
+				level = 0;
+			}
+			RecipeExecuteData data = slot.recipeExecuteData;
+			bool extraProducts = data != null && data.productive && !slot.forceAccMode;
+			if (extraProducts)
+			{
+				slot.speedOverride = slot.speed;
+				if (Cargo.incTableMilli != null && Cargo.incTableMilli.Length > 0)
+				{
+					int maxLevel = Cargo.incTableMilli.Length - 1;
+					int lv = ((level > maxLevel) ? maxLevel : level);
+					slot.extraSpeed = (int)(slot.speed * (double)Cargo.incTableMilli[lv] * 10.0 + 0.1);
+				}
+				else
+				{
+					slot.extraSpeed = 0;
+				}
+			}
+			else
+			{
+				slot.extraSpeed = 0;
+				if (Cargo.accTableMilli != null && Cargo.accTableMilli.Length > 0)
+				{
+					int maxLevel = Cargo.accTableMilli.Length - 1;
+					int lv = ((level > maxLevel) ? maxLevel : level);
+					slot.speedOverride = (int)(slot.speed * (1.0 + Cargo.accTableMilli[lv]) + 0.1);
+				}
+				else
+				{
+					slot.speedOverride = slot.speed;
+				}
+			}
+		}
+
+		/// <summary>每 tick（幂等）把提速科技等级与枢纽建筑品质折算成槽位生产速度：speed = 基准 × (1 + 科技级) × 品质倍数。</summary>
 		internal void ApplyQualitySpeedBonus()
 		{
 			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
-			if (fs == null || factory.planet == null)
+			if (fs == null)
 			{
 				return;
 			}
-			InitQsQualityReflection();
-			if (qsGetBuildingInc == null)
-			{
-				return;
-			}
-			// H-H3：建筑品质→槽速只在每 60 个逻辑 tick（约 1 秒）重算一次，首次立即应用。
-			// 槽速换档本身会写入装配组件，避免每 tick 反射调用 + 重复比较。
+			int techLevels = GetSpeedTechCompletedLevels();
+			// H-H3：建筑品质→槽速每 60 tick 重算一次；提速科技等级变化或首次立即应用。
 			qsSpeedApplyTicks++;
-			if (qsSpeedApplyTicks > 1 && qsSpeedApplyTicks % 60 != 0)
+			if (techLevels == lastAppliedSpeedTechLevels && qsSpeedApplyTicks > 1 && qsSpeedApplyTicks % 60 != 0)
 			{
 				return;
 			}
-			int num = QsBuildingInc(factory.planet.id, entityId);
-			float num2 = QsSpeedFactor(num);
-			int num3 = HubConst.SlotSpeedInt;
-			int num4 = ((num2 > 1.0001f) ? ((int)((float)num3 * num2 + 0.5f)) : num3);
+			bool firstApply = lastAppliedSpeedTechLevels < 0;
+			lastAppliedSpeedTechLevels = techLevels;
+			int baseSpeed = HubPureMath.ComputeBaseSlotSpeedInt(techLevels);
+			float qsFactor = 1f;
+			if (factory.planet != null)
+			{
+				InitQsQualityReflection();
+				if (qsGetBuildingInc != null)
+				{
+					int inc = QsBuildingInc(factory.planet.id, entityId);
+					qsFactor = QsSpeedFactor(inc);
+				}
+			}
+			int targetSpeed = ((qsFactor > 1.0001f) ? (int)((double)baseSpeed * qsFactor + 0.5) : baseSpeed);
 			for (int i = 0; i < slotIds.Length; i++)
 			{
-				if (!TryGetSlotRef(fs, i, out var slot) || slot.speed == num4)
+				if (!TryGetSlotRef(fs, i, out var slot))
 				{
 					continue;
 				}
-				slot.speed = num4;
+				bool speedChanged = slot.speed != targetSpeed;
+				if (speedChanged)
+				{
+					slot.speed = targetSpeed;
+				}
+				// 只在速度变化、读档后首次应用、或 override 落后于 speed 时同步；
+				// 其余交给原版 InternalUpdate 按当前批次等级维护，避免每秒无谓覆盖。
+				if (!speedChanged && !firstApply && slot.speedOverride >= slot.speed)
+				{
+					continue;
+				}
+				SyncSlotSpeedOverride(i, ref slot);
 				WriteSlot(fs, i, ref slot);
 				if (HotTune.Debug && qsSpeedLogs < 20)
 				{
 					qsSpeedLogs++;
-					Plugin.Log.LogDebug($"[inc] 枢纽 {entityId} 品质 {num} 点 → 槽位 {i} 速度 {num3} → {num4}（×{num2:0.###}）");
+					Plugin.Log.LogDebug($"[speed] 枢纽 {entityId} 提速等级 {techLevels}（基准 {baseSpeed}）品质×{qsFactor:0.###} → 槽位 {i} 速度 {targetSpeed}（override {slot.speedOverride} / extra {slot.extraSpeed}）");
 				}
 			}
 		}
@@ -1927,6 +2020,34 @@ namespace DSPMolecularHub
 			return false;
 		}
 
+		/// <summary>读取枢纽实体 powerConId 对应电网的 consumerRatio（0..1）；不可读/未通电返回 false。</summary>
+		private bool TryReadHubPowerRatio(out float ratio)
+		{
+			ratio = 0f;
+			if (factory == null || factory.entityPool == null || entityId <= 0 || entityId >= factory.entityPool.Length)
+			{
+				return false;
+			}
+			int powerConId = factory.entityPool[entityId].powerConId;
+			PowerSystem powerSystem = factory.powerSystem;
+			if (powerConId <= 0 || powerSystem == null || powerSystem.consumerPool == null || powerConId >= powerSystem.consumerPool.Length)
+			{
+				return false;
+			}
+			PowerConsumerComponent pc = powerSystem.consumerPool[powerConId];
+			if (pc.id != powerConId || pc.networkId <= 0 || powerSystem.netPool == null || pc.networkId >= powerSystem.netPool.Length)
+			{
+				return false;
+			}
+			PowerNetwork net = powerSystem.netPool[pc.networkId];
+			if (net == null)
+			{
+				return false;
+			}
+			ratio = Mathf.Clamp01((float)net.consumerRatio);
+			return true;
+		}
+
 		internal bool IsHubPowered()
 		{
 			if (factory == null || factory.entityPool == null || entityId <= 0 || entityId >= factory.entityPool.Length)
@@ -2010,7 +2131,12 @@ namespace DSPMolecularHub
 			HubSlotUiSnapshot snap = default;
 			snap.Index = index;
 			snap.FeedLevel = -1;
+			snap.ProductCount0 = 1;
 			snap.LastOutputLevel = ((index >= 0 && index < lastOutputLevel.Length) ? lastOutputLevel[index] : -1);
+			if (TryReadHubPowerRatio(out float powerRatio))
+			{
+				snap.PowerRatio = powerRatio;
+			}
 			FactorySystem fs = ((factory != null) ? factory.factorySystem : null);
 			if (fs == null || !TryGetSlotRef(fs, index, out var slot))
 			{
@@ -2021,10 +2147,12 @@ namespace DSPMolecularHub
 			snap.RecipeId = slot.recipeId;
 			snap.RecipeType = slot.recipeType;
 			snap.ForceAccMode = slot.forceAccMode;
+			snap.Replicating = slot.replicating;
 			snap.Time = slot.time;
 			snap.ExtraTime = slot.extraTime;
 			snap.Speed = slot.speed;
-			snap.CycleCount = slot.cycleCount;
+			snap.SpeedOverride = slot.speedOverride;
+			snap.ExtraSpeed = slot.extraSpeed;
 
 			if (slot.recipeId <= 0)
 			{
@@ -2038,6 +2166,7 @@ namespace DSPMolecularHub
 				snap.Productive = data.productive;
 				snap.TimeSpend = data.timeSpend;
 				snap.ExtraTimeSpend = data.extraTimeSpend;
+				snap.ProductCount0 = ((data.productCounts != null && data.productCounts.Length > 0) ? data.productCounts[0] : 1);
 				snap.Progress01 = ((data.timeSpend > 0) ? Mathf.Clamp01((float)slot.time / (float)data.timeSpend) : 0f);
 				snap.ExtraProgress01 = ((data.extraTimeSpend > 0) ? Mathf.Clamp01((float)slot.extraTime / (float)data.extraTimeSpend) : 0f);
 				if (data.requires != null)

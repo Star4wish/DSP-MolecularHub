@@ -773,4 +773,19 @@ internal static class Patches
 		}
 		return true;
 	}
+
+	[HarmonyPatch(typeof(TechProto), nameof(TechProto.Preload))]
+	[HarmonyPostfix]
+	[HarmonyPriority(Priority.Last)]
+	public static void TechProto_Preload_Postfix(TechProto __instance)
+	{
+		try
+		{
+			Plugin.EnforceMechanicalDawnTech1993(__instance);
+		}
+		catch (Exception ex)
+		{
+			Plugin.Log.LogWarning("[mechdawn] 科技 1993 联动覆写失败：" + ex.Message);
+		}
+	}
 }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 图标重制、白糖无限提速科技与机械黎明联动批次 — 2026-12-31
+
+本批次不改版本号（仍为 `0.3.0`）、不改既有物品/配方/科技 1993 ID、不改仓库与 `.dspcore` 侧车存档格式。
+
+- **图标重制（克制青金配色，对齐游戏内模型）**：
+  - 物品/配方图标（`Resources/molecularhub-item.png`，80×80 RGBA 透明底）与模组封面（`icon.png`，256×256 RGBA）基于原版重组制造台图标 `assembler-4.png` 保留完整外观轮廓与透明通道，按模型青金配色重新调色（深墨青机身 + 拉丝暗金边饰 + 柔和青绿光束，预乘 Alpha 缩放避免白/黑晕）。
+  - 解锁科技 1993 图标（`Resources/molecularhub-tech.png`，80×80 RGBA）与提速科技 3993 图标（`Resources/molecularhub-speed-tech.png`，80×80 RGBA）由 DSH 调用 Seedream 5.5（`doubao-seedream-5-5-261028`）绘制并经圆角 Alpha 蒙版后处理。
+  - 三张图作为 `EmbeddedResource` 内嵌进程序集，在 `Awake` 时逐字节比对解压至插件目录 `Resources\`，经 DSPCore 0.3.0 公开 API `Mod.Resources.MountIconDirectory` 挂载为 `molecularhub/*`（注：DSPCore 0.3.0 `6C438A30...` 中 `IconFromEmbedded` 为 `internal`）。移除对默认图标的旧青金强染色覆盖，保留 `Resources/molecularhub-hub.png` 磁盘覆写退路。
+- **新增无限提速科技「分子装配加速」（`ID=3993`，稳定键 `molecular-hub-speed-tech`）**：
+  - 位于升级页 `TechPage.Upgrade` `(9, -55)`（紧邻原版研究速度 `3901–3904` 下方），隐式前置 `[1993, 1508]`（需分子装配枢纽与宇宙矩阵解锁）。
+  - 哈希与白糖消耗完全对标原版研究速度 Ⅳ（`3904`）：`Level=1..10000`、`HashNeeded=0`、`LevelCoef1=14400000`、`Items=[6006]`、`ItemPoints=[2]`（Lv.1 = 14.4M hash / 8,000 白糖，每级线性 +14.4M hash / +8,000 白糖）。
+  - 每级**加算**提升 `+1×` 槽位制造速度（1× → 2× → 3× …）；移除 `ApplyQualitySpeedBonus` 中未装 `DSPQualitySystem` 时提前返回的限制，等级变化立即应用并同步写入 `slot.speed` 与 `slot.speedOverride`；属性面板速度行改为动态 `Nx8`，并补丁 `TechProto.UnlockFunctionText` 显示双语加成说明。
+- **机械黎明 MOD 联动（`org.xcm.dsp.mechdawn`）**：
+  - 通过 `Chainloader.PluginInfos` 运行时检测（不添加 `BepInDependency`，保持单硬依赖 `DSPCore`）。
+  - 检测到机械黎明时，科技 `1993` 的研究材料改为 `分子装配枢纽(6007)×1`（`ItemPoints=1`、`PropertyOverrideItems=[6007]`）、仅允许手动研究（`IsLabTech=false`）、研究哈希降至 `3600`；通过注册阶段、`TechProto.Preload` `Postfix(Priority.Last)`、`OnLoadingFinished` 与运行期 `GameMain.history` 初始化守卫确保覆盖优先级。
+- **UI 实际生产速度显示与 `DSPQualitySystem` 共存修复（#8）**：
+  - 修复原料充足时 UI 实际生产速度略低于配方速度的问题（原用 `Time.realtimeSinceStartup` 2 秒墙钟差除以整数 `CycleCount`）：在 `UI/HubUiModels.cs`、`UI/HubWindow.cs`、`UI/HubSlotsView.cs` 中引入 `HubSlotRateMath`，改按逻辑 tick 精确口径计算速率。
+  - 修复与 `DSPQualitySystem` 共存时的建筑品质增速 Bug（`Core/HubFeeder.cs`）：`QsValueOf` 改为按类型字典缓存 `Dictionary<Type, PropertyInfo> qsValueProps`（修复单类型缓存遇到 `QualityFixedString`/`QualityFixedFloat` 抛 `TargetException`）；`ApplyQualitySpeedBonus` 更新 `slot.speed` 时同步调用 `SyncSlotSpeedOverride` 保持 `speedOverride`/`extraSpeed` 一致并保留提速科技缩放。
+- **离线与实机验证**：Release 构建 **0 警告 / 0 错误**（`282,624 B`，SHA256 `E7328339D3AB28C852AB4D0178C49A3CF963A53ECD96CB6A96C4876DDE3654F9`）；`tools/verify-migration.ps1` **81 项 PASS**；`HubStateCodec.Tests` **112 项 PASS**（新增提速科技等级/槽速/哈希/白糖单测）；已部署 DLL、`icon.png` 与 `Resources/*.png` 至游戏 `BepInEx\plugins\DSP-MolecularHub\`，并在 `TESTMD` 完成实机加载与窗口渲染验收（0 异常，槽位控制台 UI 显示正常）。
+
 ## 0.3.0 标签页合并与科技坐标同步批次 — 2026-12-29
 
 本批次只调整内容注册位置与对应校验，版本仍为 `0.3.0`，不改物品/配方/科技 ID、槽位与存档格式。
