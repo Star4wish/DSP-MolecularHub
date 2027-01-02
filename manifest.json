@@ -1,10 +1,10 @@
 {
-    "name":  "DSP_MolecularHub",
-    "version_number":  "0.3.0",
-    "website_url":  "",
-    "description":  "分子装配枢纽（DSPCore 0.3.0 原生重构）：把八道工序折叠进一台建筑——一座 60 格原生仓库内建 8 个脱离实体的配方槽，按配方缺口自动取料、产物自动回仓并继承增产点数；格子由分配器自动规划，支持配方/蓝图复制粘贴、原版分拣器与配送器。本版改用 DSPCore 组件、.dspcore 存档、DSPCore 蓝图参数块与设置页，不再依赖 CommonAPI / LDBTool；旧版 .dsv 尾块存档不迁移。",
-    "dependencies":  [
-                         "xiaoye97-BepInEx-5.4.17",
-                         "DSPModding-DSPCore-0.3.0"
-                     ]
+  "name": "DSP_MolecularHub",
+  "version_number": "0.3.1",
+  "website_url": "",
+  "description": "分子装配枢纽：一台建筑装下 8 个配方槽与 60 格仓库，按配方缺口自动取料、产物自动回仓，格子划分与筛选跟随配方，兼容原版分拣器、配送器与蓝图。基于 DSPCore 0.3.0 原生重构，存档走 .dspcore 侧车；旧版 .dsv 尾块存档不迁移。",
+  "dependencies": [
+    "xiaoye97-BepInEx-5.4.17",
+    "DSPModding-DSPCore-0.3.0"
+  ]
 }

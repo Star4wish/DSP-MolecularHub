@@ -364,3 +364,31 @@ DSP-MolecularHub/                 发布版源码（R2 包=dist\stage 的内容�
 - 实机：DSPCore 日志两次出现 `Applied build bar slot category 8, row 1, index 10 -> item 6007.`；`UIBuildMenu.protos[8,10]` 为物品 6007（第 9 格为机械黎明 2706）。取证用临时探针验证后已删除，未随包发布。
 - 成品 DLL 字符串检查：不含 `bbprobe` / `hub-debug.json` / `selftest` / `probe*` / `IcarusInject` / `HubSelfTest` / `DiagProbe`。
 - 打包：Thunderstore 包 `DSP_MolecularHub-0.3.0-r2modman.zip`（211,600 B，sha256 `b443eacc…`，条目全为正斜杠，manifest 描述 211 字符，图标 256×256）。
+
+## 15. DSPCore 双版本兼容（2027-01-01，临时）
+
+- **背景与策略**：R2 现存 `DSPModding-DSPCore-0.3.0`（2026-12-23，Size `1,756,160 B`，`AssemblyVersion=0.0.0.0`，SHA256 `BB60A6F6EB24083CFBE13B55060B4C161286BC5B99F504D5685D67F9ECB394CB`）与本地新版 `DSPCore 0.3.0+27ea419`（Size `1,835,520 B`，`AssemblyVersion=0.3.0.0`，SHA256 `6C438A3042DDC9305547763DA9E377075DAE1778BCDDBA18CB132896E8CF906E`）存在 API/二进制差异；按 R2 参考库编译可自动消除 `DSPCore.UiWindow::_OnClose` 直接引用，并对签名变更的 `CreateRecipe` 做缓存反射桥接，使同一份 DLL 同时运行于两版 DSPCore。
+- **改动清单（临时，后期可回滚）**：
+  1. `refs\DSPCore.dll` & `refs\DSPCore.xml`：原新版文件备份至 `refs\_backup_0.3.0_dev\`（SHA256 `6C438A30…CF906E`），替换为 R2 版（`BB60A6F6…394CB`）。
+  2. 新建 `Common\DspCoreCompat.cs`（`DSPMolecularHub.DspCoreCompat`）：`Lazy<RecipeBinding>` 缓存反射桥接 `CreateRecipe(ProtoPhaseContext, ProtoStableId, ERecipeType, double, ItemAmount[], ItemAmount[])`，新版 5 参分支先调用 `op_Implicit(ERecipeType)` 转 `DSPCore.RecipeType` 再 Invoke；R2 4 参分支按 `(id, inputs, outputs, recipeType)` 调用并补 `.TimeSpend(Math.Max(1, (int)Math.Round(seconds * 60.0)))`；`ExceptionDispatchInfo` 解包 `TargetInvocationException`。
+  3. `Plugin.cs`（3 处）：
+     - `.Grid(TabSlot.Vanilla(2), 4, 10)` → `.Grid(new TabSlot(2), 4, 10)`（两版均公开）；
+     - `ctx.CreateRecipe(...)` → `DspCoreCompat.CreateRecipe(ctx, ...)`；
+     - `ctx.TryGetItem(HubConst.RuntimeItemId, out hubItem)` → `hubItem = LDB.items != null ? LDB.items.Select(HubConst.RuntimeItemId) : null;`（位于 `DataPostLoad`，`LDB.items` 已就绪）。
+  4. `UI\HubWindow.cs:476`：`protected override void _OnClose()` → `public override void _OnClose()`。
+     - **原因说明**：GameLibs 引用程序集把 `ManualBehaviour._OnClose()` 公开化为 `public`；新版 `DSPCore.UiWindow` 自行以 `protected` 重写了 `_OnClose()`，掩盖了差异；R2 版 `UiWindow` 未重写，故直接继承 `public` 基方法引发 `CS0507`。同文件 `_OnCreate`/`_OnOpen`/`_OnDestroy` 已全部为 `public override`，按 ECMA-335 / Mono 规则 `Public` 覆盖 `Family` 对两版运行时均合法，且 `base._OnClose()` 指向 `ManualBehaviour._OnClose()`，两版均无 `MissingMethodException`。
+- **验证结果**：
+  - 编译（便携 SDK，Release）：**0 编译错误 / 0 编译警告**；产出新 `obj\Release\DSP-MolecularHub.dll`（`247,296 B`，`2027-01-01 12:10:27`，SHA256 `7804244CD90A6C910A62971E7E8982BB3E81D62AAF0B2E15FF1CB61A07D56017`）。
+  - 产物已同步：`obj\Release\DSP-MolecularHub.dll` 已成功复制到 `bin\Release\DSP-MolecularHub.dll`（`247,296 B`，SHA256 `7804244CD90A6C910A62971E7E8982BB3E81D62AAF0B2E15FF1CB61A07D56017`；`bin\Release\` 未拷入 `DSPCore.dll`）。构建期 `bin\Release\` 曾被空闲 DSH `pwsh.exe`（PID `21160`）短暂占用触发 `MSB3027`/`MSB3021`，解锁后已完成同步。
+  - 双版本精确二进制 IL 审计（`obj\Release\DSP-MolecularHub.dll`，校验类型 + 可见性 + static/instance + 泛型参数数 + 形参数量）：
+    - vs R2 (`0.0.0.0`)：`types=33 | missTypes=0 | missMethods=0 | missFields=0`
+    - vs New (`0.3.0.0`)：`types=33 | missTypes=0 | missMethods=0 | missFields=0`
+    - AssemblyRef 为 `DSPCore 0.0.0.0`。
+- **`tools/verify-migration.ps1` 说明**：该脚本中 5 项硬编码断言（`0.3.0.0` / `6C438A30…` / `TabSlot.Vanilla` / `CreateRecipe` / `TryGetItem`）**故意保留未改**，待后期回滚到官方新版 DSPCore 后继续作为验收脚本复用。
+- **后期回滚步骤**（等 R2 官方更新新版 DSPCore 后执行）：
+  1. 将 `refs\_backup_0.3.0_dev\DSPCore.dll`（及 `DSPCore.xml`，若有）还原到 `refs\`；
+  2. 删除 `Common\DspCoreCompat.cs`；
+  3. 还原 `Plugin.cs` 3 处调用（`TabSlot.Vanilla(2)`、`ctx.CreateRecipe(...)`、`ctx.TryGetItem(...)`）；
+  4. 将 `UI\HubWindow.cs:476` 改回 `protected override void _OnClose()`；
+  5. 重新 Release 构建并执行 `tools/verify-migration.ps1 -GameDir <游戏目录>` 验收。
+- **交叉引用**：三仓库完整施工与回滚主文档位于 `DSPMechanicalDawn/docs/机械黎明-DSPCore双版本兼容与原油单质铜修复-开发文档.md`。

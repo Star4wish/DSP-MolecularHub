@@ -241,7 +241,7 @@ namespace DSPMolecularHub
 			}
 		}
 
-		/// <summary>DSPCore CoreDataPhase.Data：全部原型通过构建器创建/克隆并绑定稳定键。物品与配方并入原版建筑页 TabSlot.Vanilla(2) 第 4 行第 10 格（GridIndex 2410）。</summary>
+		/// <summary>DSPCore CoreDataPhase.Data：全部原型通过构建器创建/克隆并绑定稳定键。物品与配方并入原版建筑页 2 号页签（new TabSlot(2)）第 4 行第 10 格（GridIndex 2410）。</summary>
 		private void RegisterContent(ProtoPhaseContext ctx)
 		{
 			Log.LogDebug("DSPCore 插件目录：" + Mod.RootPath);
@@ -256,7 +256,7 @@ namespace DSPMolecularHub
 				.Description("molecularHubDesc")
 				.StackSize(50)
 				.Type(EItemType.Production)
-				.Grid(TabSlot.Vanilla(2), 4, 10)
+				.Grid(new TabSlot(2), 4, 10)
 				// 0.3.0 修复：原版 UIBuildMenu.StaticLoad 早于本物品数据落库（实测 StaticLoad 时 BuildIndex 还是 0），
 				// 只写 item.BuildIndex 进不了 protos；必须用 DSPCore 建造栏绑定，由 DSPCore 在 StaticLoad 之后投射。
 				.BuildBar(HubConst.BuildBarCategory, HubConst.BuildBarRow, HubConst.BuildBarIndex, BuildBarConflictPolicy.KeepExisting)
@@ -291,12 +291,13 @@ namespace DSPMolecularHub
 				new ItemAmount(HubConst.WhiteClawId, 20)
 			};
 			ItemAmount[] recipeOutputs = { new ItemAmount(hubItem.ID, 1) };
-			RecipeProtoBuilder recipeBuilder = ctx.CreateRecipe(
+			RecipeProtoBuilder recipeBuilder = DspCoreCompat.CreateRecipe(
+					ctx,
 					new ProtoStableId(HubConst.StableRecipeKey, HubConst.RecipeId),
 					ERecipeType.Assemble,
-					seconds: 4.0,
-					inputs: recipeInputs,
-					outputs: recipeOutputs)
+					4.0,
+					recipeInputs,
+					recipeOutputs)
 				.Name("molecularHubName")
 				.Icon("molecularhub/molecularhub-item", HubConst.VanillaMk4Icon)
 				.Handcraft(true)
@@ -480,7 +481,7 @@ namespace DSPMolecularHub
 			modelReady = true;
 			if (hubItem == null)
 			{
-				ctx.TryGetItem(HubConst.RuntimeItemId, out hubItem);
+				hubItem = LDB.items != null ? LDB.items.Select(HubConst.RuntimeItemId) : null;
 			}
 			if (hubItem == null)
 			{

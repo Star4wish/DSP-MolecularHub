@@ -473,7 +473,7 @@ namespace DSPMolecularHub
 			}
 		}
 
-		protected override void _OnClose()
+		public override void _OnClose()
 		{
 			int closingEntityId = entityId;
 			Patches.HookFastTransfer(attach: false);
